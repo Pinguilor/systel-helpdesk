@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react"
 import createGlobe from "cobe"
-import { isHalloween } from "@/lib/theme"
+import { isHalloween, isChristmas } from "@/lib/theme"
+import { GlobeSleigh } from "@/components/theme/ChristmasDecor"
 
 export interface InteractiveMarker {
   id: string
@@ -34,6 +35,17 @@ const HALLOWEEN_GLOBE = {
   arcColor: [1, 0.72, 0.5],
   arcWidth: 0.35,
   arcHeight: 0.12,
+}
+
+// Tema Navidad ("Operación Gruñón"): globo verde eléctrico, nodos carmesí y arcos navideños brillantes
+const CHRISTMAS_GLOBE = {
+  dark: 0,
+  baseColor: [0.22, 0.74, 0.08],
+  markerColor: [0.88, 0.12, 0.18],
+  glowColor: [0.56, 0.96, 0.18],
+  arcColor: [0.92, 0.15, 0.22],
+  arcWidth: 0.46,
+  arcHeight: 0.16,
 }
 
 // Malla tipo telaraña: cada nodo se une a sus 2 vecinos más cercanos
@@ -145,14 +157,14 @@ export function GlobeInteractive({
           height: width,
           phi: 5.0, // Initial focus near Chile longitude (-70 deg -> ~5.0 rad)
           theta: -0.4, // Initial vertical tilt looking at South America (-0.4 rad)
-          ...(isHalloween ? HALLOWEEN_GLOBE : DEFAULT_GLOBE),
+          ...(isHalloween ? HALLOWEEN_GLOBE : isChristmas ? CHRISTMAS_GLOBE : DEFAULT_GLOBE),
           diffuse: 1.5,
           mapSamples: 16000,
           mapBrightness: 8,
           markerElevation: 0,
           markers: markers.map((m) => ({ location: m.location, size: backgroundMode ? 0.045 : 0.03, id: m.id })),
-          arcs: isHalloween ? buildWebArcs(markers) : [],
-          opacity: 0.85,
+          arcs: isHalloween || isChristmas ? buildWebArcs(markers) : [],
+          opacity: isChristmas && backgroundMode ? 0.62 : 0.85,
         } as any)
         console.log("Globe instance created successfully:", globe)
 
@@ -193,7 +205,7 @@ export function GlobeInteractive({
             if (el) {
               if (isVisible) {
                 const targetOpacity = backgroundMode 
-                  ? (m.users > 0 ? "0.95" : "0.7")
+                  ? (isChristmas ? (m.users > 0 ? "0.78" : "0.52") : (m.users > 0 ? "0.95" : "0.7"))
                   : "1";
                 el.style.opacity = targetOpacity
                 el.style.transform = `translate3d(${x2d}px, ${y2d}px, 0) translate(-50%, -50%)`
@@ -262,6 +274,8 @@ export function GlobeInteractive({
         }
       `}</style>
       {isHalloween && <div className="hw-globe-glow" aria-hidden="true" />}
+      {isChristmas && <div className="xm-globe-glow" aria-hidden="true" />}
+      {isChristmas && <GlobeSleigh />}
       <canvas
         ref={setCanvasElement}
         onPointerDown={handlePointerDown}
@@ -269,7 +283,7 @@ export function GlobeInteractive({
           width: "100%",
           height: "100%",
           cursor: backgroundMode ? "default" : "grab",
-          opacity: mounted ? (backgroundMode ? 0.85 : 1) : 0,
+          opacity: mounted ? (backgroundMode ? (isChristmas ? 0.64 : 0.85) : 1) : 0,
           transition: "opacity 0.3s ease",
           borderRadius: "50%",
           touchAction: "none",
@@ -295,12 +309,16 @@ export function GlobeInteractive({
             padding: backgroundMode ? "0.2rem 0.4rem" : (expanded === m.id ? "0.35rem 0.55rem" : "0.25rem 0.45rem"),
             background: isHalloween
               ? (m.users > 0 ? "rgba(26, 12, 4, 0.94)" : "rgba(22, 24, 36, 0.92)")
+              : isChristmas
+                ? (m.users > 0
+                    ? (backgroundMode ? "rgba(220, 30, 42, 0.8)" : "rgba(220, 30, 42, 0.95)")
+                    : (backgroundMode ? "rgba(14, 58, 9, 0.66)" : "rgba(14, 58, 9, 0.88)"))
               : backgroundMode ? (m.users > 0 ? "rgba(14, 49, 135, 0.95)" : "rgba(15, 23, 42, 0.85)") : "#0e3187", // High contrast dark slate for inactive ones
             color: "#fff",
             borderRadius: backgroundMode ? 5 : 6,
             cursor: backgroundMode ? "default" : "pointer",
-            boxShadow: isHalloween ? (m.users > 0 ? "0 0 8px rgba(255,109,0,0.55)" : "0 0 6px rgba(157,78,221,0.35)") : backgroundMode ? "0 2px 5px rgba(0,0,0,0.15)" : "0 4px 10px rgba(14,49,135,0.25)",
-            border: isHalloween ? (m.users > 0 ? "1px solid #ff6d00" : "1px solid rgba(255,255,255,0.22)") : backgroundMode ? "1px solid rgba(255,255,255,0.2)" : "1px solid rgba(255,255,255,0.15)",
+            boxShadow: isHalloween ? (m.users > 0 ? "0 0 8px rgba(255,109,0,0.55)" : "0 0 6px rgba(157,78,221,0.35)") : isChristmas ? (m.users > 0 ? "0 2px 0 #0e1908, 0 0 14px rgba(144,242,38,0.55)" : "0 2px 6px rgba(8,40,4,0.28)") : backgroundMode ? "0 2px 5px rgba(0,0,0,0.15)" : "0 4px 10px rgba(14,49,135,0.25)",
+            border: isHalloween ? (m.users > 0 ? "1px solid #ff6d00" : "1px solid rgba(255,255,255,0.22)") : isChristmas ? (m.users > 0 ? "1.5px solid #0e1908" : "1px solid rgba(144,242,38,0.42)") : backgroundMode ? "1px solid rgba(255,255,255,0.2)" : "1px solid rgba(255,255,255,0.15)",
             opacity: 0,
             transition: backgroundMode ? "opacity 0.3s, transform 0.1s" : "opacity 0.3s, transform 0.1s, padding 0.2s, background-color 0.2s",
             zIndex: backgroundMode ? 1 : (expanded === m.id ? 10 : 2),
@@ -320,8 +338,8 @@ export function GlobeInteractive({
             <span>{m.name}</span>
             {m.users > 0 && (
               <span style={{
-                background: isHalloween ? "#ff6d00" : "#fff",
-                color: isHalloween ? "#1a0b00" : "#0e3187",
+                background: isHalloween ? "#ff6d00" : isChristmas ? "#90f226" : "#fff",
+                color: isHalloween ? "#1a0b00" : isChristmas ? "#0c1506" : "#0e3187",
                 fontSize: backgroundMode ? "0.45rem" : "0.55rem",
                 fontWeight: 900,
                 padding: "0.01rem 0.2rem",

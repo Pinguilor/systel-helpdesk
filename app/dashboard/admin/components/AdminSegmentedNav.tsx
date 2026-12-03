@@ -6,7 +6,8 @@ import { LoopLoader } from '@/components/LoopLoader';
 import { LayoutGrid, Warehouse, PackageCheck, ScanLine, FolderKanban } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { PumpkinIcon } from '@/components/theme/HalloweenDecor';
-import { isHalloween } from '@/lib/theme';
+import { isHalloween, isChristmas } from '@/lib/theme';
+import { TreeIcon } from '@/components/theme/ChristmasDecor';
 
 export function AdminSegmentedNav({ rol }: { rol: string }) {
     const pathname = usePathname();
@@ -56,7 +57,7 @@ export function AdminSegmentedNav({ rol }: { rol: string }) {
                             />
                         )}
                         <span className="relative z-10 flex items-center gap-2">
-                            {isHalloween ? <PumpkinIcon /> : <LayoutGrid className="w-4 h-4" strokeWidth={1.75} />}
+                            {isHalloween ? <PumpkinIcon /> : isChristmas ? <TreeIcon /> : <LayoutGrid className="w-4 h-4" strokeWidth={1.75} />}
                             <span className="hidden md:inline">Vista General</span>
                         </span>
                     </button>

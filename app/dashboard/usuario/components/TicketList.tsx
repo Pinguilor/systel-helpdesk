@@ -14,6 +14,7 @@ import { LoopLoader } from '@/components/LoopLoader';
 import { motion, AnimatePresence } from 'framer-motion';
 import { GlobeInteractive } from '@/components/ui/cobe-globe-interactive';
 import { PumpkinPatch } from '@/components/theme/HalloweenDecor';
+import { PineBough } from '@/components/theme/ChristmasDecor';
 
 const ITEMS_PER_PAGE = 25;
 const PAGE_SIZE = 30;
@@ -330,6 +331,7 @@ export default function TicketList() {
             )}
 
             <PumpkinPatch />
+            <PineBough />
 
             {/* Main Ticket List Card */}
             <div className="hw-panel hw-web relative z-10 bg-white/70 backdrop-blur-md shadow-lg rounded-3xl overflow-hidden border border-slate-200/40 w-full">

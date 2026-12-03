@@ -2,8 +2,9 @@
 
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { isHalloween } from '@/lib/theme';
+import { isHalloween, isChristmas } from '@/lib/theme';
 import { HalloweenLoaderContent } from '@/components/theme/HalloweenLoader';
+import { ChristmasLoaderContent } from '@/components/theme/ChristmasLoader';
 
 interface LoopLoaderProps {
   fullScreen?: boolean;
@@ -19,6 +20,8 @@ export const LoopLoader: React.FC<LoopLoaderProps> = ({ fullScreen = false, text
 
   const content = isHalloween ? (
     <HalloweenLoaderContent text={text} fullScreen={fullScreen} />
+  ) : isChristmas ? (
+    <ChristmasLoaderContent text={text} fullScreen={fullScreen} />
   ) : (
     <div className="flex flex-col items-center justify-center gap-6 animate-in fade-in zoom-in duration-500">
       <div className="relative w-32 h-16 flex items-center justify-center">
@@ -120,7 +123,7 @@ export const LoopLoader: React.FC<LoopLoaderProps> = ({ fullScreen = false, text
 
   if (fullScreen) {
     const loader = (
-      <div className={`fixed inset-0 z-[999999] flex items-center justify-center border-transparent transition-all ${isHalloween ? 'hwk-backdrop' : 'bg-zinc-950'}`}>
+      <div className={`fixed inset-0 z-[999999] flex items-center justify-center border-transparent transition-all ${isHalloween ? 'hwk-backdrop' : isChristmas ? 'xmk-backdrop' : 'bg-zinc-950'}`}>
         {content}
       </div>
     );

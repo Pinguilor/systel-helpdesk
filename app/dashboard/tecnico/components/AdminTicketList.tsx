@@ -11,6 +11,7 @@ import { ExportarMaestroButton } from '@/app/dashboard/admin/components/Exportar
 import { getStatusBadge } from '@/app/dashboard/components/StatusBadge';
 import { motion } from 'framer-motion';
 import { TinySpider, PumpkinPatch } from '@/components/theme/HalloweenDecor';
+import { PineBough, HollySprig } from '@/components/theme/ChristmasDecor';
 import { GlobeInteractive } from '@/components/ui/cobe-globe-interactive';
 import { buildGlobeMarkers } from '@/lib/globeMarkers';
 
@@ -227,6 +228,7 @@ export function AdminTicketList({ initialTickets, currentAgentId, agentName, tot
             )}
 
             <PumpkinPatch />
+            <PineBough />
 
             {/* Main Ticket List Card */}
             <div className="hw-panel hw-web relative z-10 bg-white/70 backdrop-blur-md shadow-lg rounded-3xl overflow-hidden border border-slate-200/40 w-full">
@@ -329,6 +331,7 @@ export function AdminTicketList({ initialTickets, currentAgentId, agentName, tot
                 </div>
                 <div className="hw-card hw-card--pending bg-white/60 backdrop-blur-sm p-4 rounded-2xl border border-slate-200/50 shadow-sm flex flex-col items-center justify-center transition-all hover:shadow-md hover:scale-[1.02] duration-200">
                     <TinySpider />
+                    <HollySprig />
                     <span className="hw-card-label text-[10px] sm:text-xs font-black text-slate-400 uppercase tracking-widest mb-1.5">Pendientes</span>
                     <motion.span
                         initial={{ scale: 0.9, opacity: 0 }}

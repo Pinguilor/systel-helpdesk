@@ -5,7 +5,8 @@ import { usePathname, useRouter } from 'next/navigation';
 import { LoopLoader } from '@/components/LoopLoader';
 import { LayoutGrid, FolderKanban } from 'lucide-react';
 import { PumpkinIcon } from '@/components/theme/HalloweenDecor';
-import { isHalloween } from '@/lib/theme';
+import { isHalloween, isChristmas } from '@/lib/theme';
+import { TreeIcon } from '@/components/theme/ChristmasDecor';
 import { motion } from 'framer-motion';
 
 export function TecnicoSegmentedNav() {
@@ -47,7 +48,7 @@ export function TecnicoSegmentedNav() {
                         />
                     )}
                     <span className="relative z-10 flex items-center gap-2">
-                        {isHalloween ? <PumpkinIcon /> : <LayoutGrid className="w-4 h-4" strokeWidth={1.75} />}
+                        {isHalloween ? <PumpkinIcon /> : isChristmas ? <TreeIcon /> : <LayoutGrid className="w-4 h-4" strokeWidth={1.75} />}
                         <span className="hidden md:inline">Panel de Control</span>
                     </span>
                 </button>

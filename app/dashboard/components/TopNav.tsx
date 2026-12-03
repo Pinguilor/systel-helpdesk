@@ -13,6 +13,7 @@ import { TicketForm } from '../usuario/components/TicketForm';
 import { CatalogConfigModal } from './CatalogConfigModal';
 import { motion, AnimatePresence } from 'framer-motion';
 import { WitchHat } from '@/components/theme/HalloweenDecor';
+import { SantaHat, ChristmasLights, SnowCap } from '@/components/theme/ChristmasDecor';
 
 interface TopNavProps {
     userFullName: string | null;
@@ -300,6 +301,8 @@ export default function TopNav({ userFullName, userRole }: TopNavProps) {
         <header className="sticky top-0 z-50 w-full bg-transparent px-4 pt-3 pb-2 transition-all duration-300">
             {/* Contenedor relativo para poder clavar el logo en el centro absoluto */}
             <div className="hw-navbar max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative bg-gradient-to-r from-[#0e3187]/80 to-[#222727]/80 backdrop-blur-md border border-white/10 rounded-2xl shadow-lg shadow-black/10">
+                <ChristmasLights />
+                <SnowCap />
                 <div className="flex justify-between items-center h-16">
 
                     {/* IZQUIERDA: Logo (Oculto en móvil) */}
@@ -465,6 +468,7 @@ export default function TopNav({ userFullName, userRole }: TopNavProps) {
                         {/* Notifications Bell */}
                         <div className="relative" ref={notifRef}>
                             <WitchHat />
+                            <SantaHat />
                             <button
                                 onClick={() => setIsNotifOpen(!isNotifOpen)}
                                 className={`relative w-9 h-9 rounded-full flex items-center justify-center transition-all text-white focus:outline-none ${isNotifOpen ? 'bg-white/25 ring-1 ring-white/20' : 'bg-white/10 hover:bg-white/20'}`}

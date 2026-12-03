@@ -1,14 +1,17 @@
 /**
- * Tema estacional. UN SOLO INTERRUPTOR:
- *  - Para apagar Halloween (noviembre): deja ACTIVE_THEME en null
- *    o define NEXT_PUBLIC_SEASONAL_THEME=none en Vercel.
- *  - Para limpiar del todo: borrar app/halloween.css, components/theme/
- *    y los className "hw-*" (inertes sin el atributo data-theme).
+ * Tema estacional. UN SOLO INTERRUPTOR: NEXT_PUBLIC_SEASONAL_THEME
+ *  - sin definir o 'christmas' → Navidad (diciembre)
+ *  - 'halloween'               → Halloween (octubre)
+ *  - 'none'                    → interfaz original, sin tema
+ * Cada tema se activa con <html data-theme="..."> y sus estilos viven en
+ * app/<tema>.css; sin el atributo, sus clases ("hw-*", "xm-*") quedan inertes.
  */
-export type SeasonalTheme = 'halloween' | null;
+export type SeasonalTheme = 'halloween' | 'christmas' | null;
 
-// Halloween terminó (nov. 2026): tema apagado. Para reactivarlo el próximo año,
-// cambia `null` por `envTheme === 'none' ? null : 'halloween'`.
-export const ACTIVE_THEME: SeasonalTheme = null;
+const envTheme = process.env.NEXT_PUBLIC_SEASONAL_THEME;
+
+export const ACTIVE_THEME: SeasonalTheme =
+    envTheme === 'none' ? null : envTheme === 'halloween' ? 'halloween' : 'christmas';
 
 export const isHalloween = ACTIVE_THEME === 'halloween';
+export const isChristmas = ACTIVE_THEME === 'christmas';

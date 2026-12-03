@@ -1,11 +1,13 @@
 import { LoginForm } from './LoginForm'
 import Image from 'next/image'
-import { isHalloween } from '@/lib/theme'
+import { isHalloween, isChristmas } from '@/lib/theme'
 import { HalloweenLogin } from './HalloweenLogin'
+import { ChristmasLogin } from './ChristmasLogin'
 
 export default function LoginPage() {
     // Temporada de Halloween: login temático (mismo server action). Se apaga con lib/theme.ts
     if (isHalloween) return <HalloweenLogin />
+    if (isChristmas) return <ChristmasLogin />
 
     return (
         <div className="min-h-screen bg-cover bg-center flex items-center justify-center p-4 relative overflow-hidden" style={{ backgroundImage: "url('/login-bg-ai.png')" }}>
