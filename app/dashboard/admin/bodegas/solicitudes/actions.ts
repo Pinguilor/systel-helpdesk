@@ -816,6 +816,7 @@ export async function aprobarSolicitudAction(
                 mensaje:    mensajeHtml.trim(),
                 es_sistema: false,
                 es_interno: true,
+                tipo_evento: 'solicitud_aprobada',
             });
 
             if (msgErr) console.error('[aprobarSolicitud] ticket_messages error:', msgErr.message);
@@ -1070,6 +1071,7 @@ export async function aprobarDevolucionAction(
                 mensaje:    mensajeHtml,
                 es_sistema: false,
                 es_interno: true,
+                tipo_evento: 'devolucion_aprobada',
             });
 
             if (msgErr) console.error('[aprobarDevolucion] ticket_messages error:', msgErr.message);

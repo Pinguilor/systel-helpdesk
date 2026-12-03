@@ -1,124 +1,145 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, Fragment } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { addTicketMessageAction, approveResolutionAction, rejectResolutionAction, scheduleVisitAction, updateChildTicketDescription } from '../actions';
-import { User as UserIcon, Paperclip, FileText, Image as ImageIcon, FileSpreadsheet, File, CheckCircle2, XCircle, Star, ChevronDown, MessageSquare, ChevronsRight, Calendar, AlertTriangle, Pencil, Link2, ClipboardPen, Lock, ShieldCheck, Banknote, Clock } from 'lucide-react';
+import { addTicketMessageAction, approveResolutionAction, rejectResolutionAction, scheduleVisitAction } from '../actions';
+import {
+    Paperclip, CheckCircle2, XCircle, Star, MessageSquare,
+    Calendar, Link2, ClipboardPen, Lock, Clock, Plus, Send, Type, Globe, X, Ban, ArrowUpDown, UserPlus, Flag, RefreshCw, Undo2,
+} from 'lucide-react';
 import dynamic from 'next/dynamic';
-import { SmartCloseModal } from './SmartCloseModal';
-import { ActaCierrePDF } from './ActaCierrePDF';
-import { AnularTicketModal } from './AnularTicketModal';
 import { SolicitarMaterialesModal } from './SolicitarMaterialesModal';
+import TicketSolicitudesPanel from './TicketSolicitudesPanel';
+import { fmtFechaCorta } from './ticketMeta';
+import { Adjuntos } from './Adjuntos';
 import 'react-quill-new/dist/quill.snow.css';
 import imageCompression from 'browser-image-compression';
 
-const PDFDownloadLink = dynamic(() => import('@react-pdf/renderer').then(mod => mod.PDFDownloadLink), { ssr: false });
 
 const ReactQuill = dynamic(() => import('react-quill-new'), {
     ssr: false,
-    loading: () => <div className="h-24 w-full bg-gray-50 rounded-md animate-pulse border border-gray-200"></div>
+    loading: () => <div className="h-12 w-full bg-slate-50 rounded-xl animate-pulse" />
 });
 
-const timeAgo = (dateStr: string) => {
-    const rtf = new Intl.RelativeTimeFormat('es', { numeric: 'auto' });
-    const diff = (new Date(dateStr).getTime() - new Date().getTime()) / 1000;
-    const absDiff = Math.abs(diff);
+const hora = (d: string) => new Date(d).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
 
-    if (absDiff < 60) return rtf.format(Math.round(diff), 'second');
-    if (absDiff < 3600) return rtf.format(Math.round(diff / 60), 'minute');
-    if (absDiff < 8400) return rtf.format(Math.round(diff / 3600), 'hour');
-    return rtf.format(Math.round(diff / 86400), 'day');
+const etiquetaDia = (d: string) => {
+    const fecha = new Date(d);
+    const hoy = new Date();
+    const ayer = new Date(); ayer.setDate(hoy.getDate() - 1);
+    if (fecha.toDateString() === hoy.toDateString()) return 'Hoy';
+    if (fecha.toDateString() === ayer.toDateString()) return 'Ayer';
+    return fecha.toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long' });
 };
 
-const formatDateAudit = (dateString: string) => {
-    if (!dateString) return '';
-    const d = new Date(dateString);
-    const day = String(d.getDate()).padStart(2, '0');
-    const month = String(d.getMonth() + 1).padStart(2, '0');
-    const year = d.getFullYear();
-    const hours = String(d.getHours()).padStart(2, '0');
-    const minutes = String(d.getMinutes()).padStart(2, '0');
-    return `${day}/${month}/${year} ${hours}:${minutes}`;
-};
+const stripHtml = (s: string) => s.replace(/(<([^>]+)>)/gi, '').trim();
+
+type Tab = 'conversacion' | 'solicitudes' | 'info';
 
 interface Props {
     ticket: any;
-    messages: any[];
+    chatMessages: any[];
+    materialMessages: any[];
     currentUserId: string;
     isAgent?: boolean;
     isAdmin?: boolean;
-    packingList?: any[];
-    materialesMochila?: any[];
     inventarioTicket?: any[];
-    parentTicket?: { id: string; numero_ticket: number; titulo: string } | null;
     ayudantesNombres?: string[];
+    isStaff?: boolean;
+    solicitudes?: any[];
+    devoluciones?: any[];
+    activeTab: Tab;
 }
 
-export default function TicketTimeline({ ticket, messages, currentUserId, isAgent, isAdmin, packingList = [], materialesMochila = [], inventarioTicket = [], parentTicket = null, ayudantesNombres = [] }: Props) {
+export default function TicketTimeline({
+    ticket, chatMessages, materialMessages, currentUserId, isAgent, isAdmin, inventarioTicket = [], ayudantesNombres = [],
+    isStaff = false, solicitudes = [], devoluciones = [], activeTab,
+}: Props) {
     const router = useRouter();
     const messagesEndRef = useRef<HTMLDivElement>(null);
-    const [newMessage, setNewMessage] = useState('');
-    const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
-    const [isSubmitting, setIsSubmitting] = useState(false);
-    const [isSplitOpen, setIsSplitOpen] = useState(false);
-    const [showVisitPopover, setShowVisitPopover] = useState(false);
-    const [visitDate, setVisitDate] = useState('');
-    const [copied, setCopied] = useState(false);
-    const [isInternalNote, setIsInternalNote] = useState(false);
-    const [showAnularModal, setShowAnularModal] = useState(false);
-
-    // Smart Close logic
-    const [showSmartClose, setShowSmartClose] = useState(false);
-
-    // Solicitar Materiales (Flujo Pull)
-    const [showSolicitarModal, setShowSolicitarModal] = useState(false);
-    const isTicketCerrado = ['cerrado', 'resuelto', 'anulado'].includes(ticket.estado);
-    const isTecnicoAsignado = isAgent && ticket.agente_asignado_id === currentUserId;
-
-    // Child ticket description edition
-    const [isEditingDesc, setIsEditingDesc] = useState(false);
-    const [editDescription, setEditDescription] = useState(ticket.descripcion || '');
-    const [isSavingDesc, setIsSavingDesc] = useState(false);
-
     const fileInputRef = useRef<HTMLInputElement>(null);
     const quillEditorRef = useRef<HTMLDivElement>(null);
 
-    // Fix bug de Quill: la clase ql-blank no se remueve inmediatamente en modo controlado.
-    // Este efecto sincroniza el estado de la clase con el valor React en cada cambio.
-    useEffect(() => {
-        if (!quillEditorRef.current) return;
-        const editor = quillEditorRef.current.querySelector<HTMLElement>('.ql-editor');
-        if (!editor) return;
-        const isEmpty = newMessage.replace(/(<([^>]+)>)/gi, '').trim() === '';
-        editor.classList.toggle('ql-blank', isEmpty);
-    }, [newMessage]);
+    const [newMessage, setNewMessage] = useState('');
+    const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+    const [isSubmitting, setIsSubmitting] = useState(false);
+    const [composerError, setComposerError] = useState<string | null>(null);
+    const [isInternalNote, setIsInternalNote] = useState(false);
+    const [showFormat, setShowFormat] = useState(false);
+    const [plusOpen, setPlusOpen] = useState(false);
+    const [showVisitPopover, setShowVisitPopover] = useState(false);
+    const [visitDate, setVisitDate] = useState('');
+    const [showSolicitarModal, setShowSolicitarModal] = useState(false);
 
+    // Historial: filtro y orden (el orden se recuerda en este navegador)
+    type Filtro = 'todo' | 'mensajes' | 'internos' | 'actividad';
+    const [filtro, setFiltro] = useState<Filtro>('todo');
+    const [orden, setOrden] = useState<'antiguos' | 'recientes'>('antiguos');
+    useEffect(() => {
+        const o = localStorage.getItem('ticket-historial-orden');
+        if (o === 'recientes' || o === 'antiguos') setOrden(o);
+    }, []);
+    const toggleOrden = () => setOrden(o => {
+        const n = o === 'antiguos' ? 'recientes' : 'antiguos';
+        localStorage.setItem('ticket-historial-orden', n);
+        return n;
+    });
+    const esActividad = (m: any) => m.es_sistema || !!m.tipo_evento || /^TICKET PENDIENTE:/i.test(m.mensaje || '');
+    const tipoDe = (m: any): Filtro => esActividad(m) ? 'actividad' : m.es_interno ? 'internos' : 'mensajes';
+    const filtros: { id: Filtro; label: string; count: number }[] = [
+        { id: 'todo', label: 'Todo', count: chatMessages.length },
+        { id: 'mensajes', label: 'Mensajes', count: chatMessages.filter(m => tipoDe(m) === 'mensajes').length },
+        ...(isAgent || isAdmin ? [{ id: 'internos' as Filtro, label: 'Notas internas', count: chatMessages.filter(m => tipoDe(m) === 'internos').length }] : []),
+        { id: 'actividad', label: 'Actividad', count: chatMessages.filter(m => tipoDe(m) === 'actividad').length },
+    ];
+    const filtrados = filtro === 'todo' ? chatMessages : chatMessages.filter(m => tipoDe(m) === filtro);
+    const visibles = orden === 'recientes' ? [...filtrados].reverse() : filtrados;
+
+    const isTicketCerrado = ['cerrado', 'resuelto', 'anulado'].includes(ticket.estado);
+    const isTecnicoAsignado = isAgent && ticket.agente_asignado_id === currentUserId;
+    const canInternal = !!(isAgent || isAdmin);
+
+    // Resolución (cliente)
     const [showRejectModal, setShowRejectModal] = useState(false);
     const [showApproveModal, setShowApproveModal] = useState(false);
     const [rejectReason, setRejectReason] = useState('');
     const [rating, setRating] = useState(0);
     const [feedback, setFeedback] = useState('');
+    const [resolutionError, setResolutionError] = useState<string | null>(null);
 
-    const handleSendMessage = async (e: React.FormEvent) => {
-        e.preventDefault();
-        const rawText = newMessage.replace(/(<([^>]+)>)/gi, "").trim();
-        if ((!rawText && selectedFiles.length === 0) || isSubmitting) return;
+    // Quill: la clase ql-blank no se quita sola en modo controlado.
+    useEffect(() => {
+        const editor = quillEditorRef.current?.querySelector<HTMLElement>('.ql-editor');
+        if (!editor) return;
+        editor.classList.toggle('ql-blank', stripHtml(newMessage) === '');
+    }, [newMessage]);
 
+    // Al llegar un mensaje nuevo (no en la carga inicial) bajar al final del chat.
+    const prevCount = useRef(chatMessages.length);
+    useEffect(() => {
+        if (chatMessages.length > prevCount.current && orden === 'antiguos') {
+            messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+        }
+        prevCount.current = chatMessages.length;
+    }, [chatMessages.length]);
+
+    const canSend =(stripHtml(newMessage) !== '' || selectedFiles.length > 0) && !isSubmitting;
+
+    const handleSendMessage = async (e?: React.FormEvent) => {
+        e?.preventDefault();
+        if (!canSend) return;
         setIsSubmitting(true);
-        setIsSplitOpen(false);
+        setComposerError(null);
         try {
             const formData = new FormData();
             formData.append('ticketId', ticket.id);
             formData.append('message', newMessage);
             formData.append('esInterno', isInternalNote ? 'true' : 'false');
-            selectedFiles.forEach(file => {
-                formData.append('adjuntos', file);
-            });
-
+            selectedFiles.forEach(file => formData.append('adjuntos', file));
             const result = await addTicketMessageAction(formData);
             if (result.error) {
-                alert(result.error);
+                setComposerError(result.error);
             } else {
                 setNewMessage('');
                 setSelectedFiles([]);
@@ -126,7 +147,7 @@ export default function TicketTimeline({ ticket, messages, currentUserId, isAgen
             }
         } catch (error) {
             console.error('Failed to send message:', error);
-            alert('Error inesperado al enviar el mensaje.');
+            setComposerError('Error inesperado al enviar el mensaje.');
         } finally {
             setIsSubmitting(false);
         }
@@ -136,780 +157,509 @@ export default function TicketTimeline({ ticket, messages, currentUserId, isAgen
         if (!visitDate) return;
         setIsSubmitting(true);
         setShowVisitPopover(false);
+        setComposerError(null);
         try {
-            const rawText = newMessage.replace(/(<([^>]+)>)/gi, "").trim();
-            const noteContent = rawText ? newMessage : '';
-
+            const noteContent = stripHtml(newMessage) ? newMessage : '';
             const result = await scheduleVisitAction(ticket.id, visitDate, noteContent);
-            if (result.error) {
-                alert(result.error);
-            } else {
+            if (result.error) setComposerError(result.error);
+            else {
                 setNewMessage('');
                 setVisitDate('');
                 router.refresh();
             }
         } catch (error) {
             console.error('Failed to schedule visit:', error);
-            alert('Error inesperado al programar visita.');
+            setComposerError('Error inesperado al programar la visita.');
         } finally {
             setIsSubmitting(false);
         }
     };
 
     const handleApprove = async () => {
-        if (rating === 0) { alert('Por favor selecciona una calificación de 1 a 5 estrellas.'); return; }
+        if (rating === 0) { setResolutionError('Selecciona una calificación de 1 a 5 estrellas.'); return; }
         setIsSubmitting(true);
         const res = await approveResolutionAction(ticket.id, rating, feedback);
         setIsSubmitting(false);
-        if (res.error) alert(res.error);
-        else {
-            setShowApproveModal(false);
-            router.refresh();
-        }
+        if (res.error) setResolutionError(res.error);
+        else { setShowApproveModal(false); router.refresh(); }
     };
 
     const handleReject = async () => {
-        if (!rejectReason.trim()) { alert('Por favor detalla el motivo del rechazo.'); return; }
+        if (!rejectReason.trim()) { setResolutionError('Detalla el motivo del rechazo.'); return; }
         setIsSubmitting(true);
         const res = await rejectResolutionAction(ticket.id, rejectReason);
         setIsSubmitting(false);
-        if (res.error) alert(res.error);
-        else {
-            setShowRejectModal(false);
-            setRejectReason('');
-            router.refresh();
-        }
+        if (res.error) setResolutionError(res.error);
+        else { setShowRejectModal(false); setRejectReason(''); router.refresh(); }
     };
 
-    const getFileIcon = (url: string) => {
-        const ext = url.split('.').pop()?.toLowerCase() || '';
-        if (ext.includes('pdf')) return <FileText className="w-5 h-5 text-red-500" />;
-        if (ext.includes('jpg') || ext.includes('jpeg') || ext.includes('png') || url.toLowerCase().includes('blob')) return <ImageIcon className="w-5 h-5 text-blue-500" />;
-        if (ext.includes('xlsx') || ext.includes('csv')) return <FileSpreadsheet className="w-5 h-5 text-green-500" />;
-        return <File className="w-5 h-5 text-gray-500" />;
+    const onFilesPicked = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        if (!e.target.files) return;
+        const files = Array.from(e.target.files);
+        const processed = await Promise.all(files.map(async (file) => {
+            if (!file.type.startsWith('image/')) return file;
+            try {
+                return await imageCompression(file, { maxSizeMB: 0.8, maxWidthOrHeight: 1920, useWebWorker: true });
+            } catch (error) {
+                console.error('Error compressing image', error);
+                return file;
+            }
+        }));
+        setSelectedFiles(prev => [...prev, ...processed]);
+        e.target.value = '';
     };
+
+    // ─── Apartado Solicitudes ────────────────────────────────────────────
+    if (activeTab === 'solicitudes' && isStaff) {
+        return (
+            <div className="rounded-3xl bg-white ring-1 ring-slate-200 shadow-sm overflow-hidden">
+                <TicketSolicitudesPanel
+                    solicitudes={solicitudes}
+                    devoluciones={devoluciones}
+                    eventMessages={materialMessages}
+                    canSolicitar={!!isTecnicoAsignado && !isTicketCerrado}
+                    onSolicitar={() => setShowSolicitarModal(true)}
+                />
+                {showSolicitarModal && <SolicitarMaterialesModal ticketId={ticket.id} onClose={() => setShowSolicitarModal(false)} />}
+            </div>
+        );
+    }
+
+    if (activeTab !== 'conversacion') return null;
+
+    // ─── Conversación ────────────────────────────────────────────────────
+    let lastDay = '';
 
     return (
-        <div className="bg-white rounded-2xl shadow-md border border-slate-300 flex flex-col mb-8 overflow-hidden">
-            <div className="flex-1 flex flex-col">
+        <div className="rounded-3xl bg-white ring-1 ring-slate-200 shadow-sm">
 
-                {/* HEADER OPTIMIZADO PARA MÓVIL Y DESCRIPCIÓN */}
-                <div className="p-4 sm:p-6 border-b border-gray-100 bg-white">
-                    {parentTicket && (
-                        <div className="mb-4">
+            {/* Historial */}
+            <div className="px-3 sm:px-6 pt-4 pb-5">
+                <div className="flex items-center justify-between gap-2 flex-wrap mb-4">
+                    <div className="flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-1 px-1">
+                        {filtros.filter(f => f.id === 'todo' || f.count > 0).map(f => (
                             <button
-                                onClick={() => router.push(`/dashboard/ticket/${parentTicket.id}`)}
-                                className="inline-flex items-center gap-2 px-3 py-1.5 bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 rounded-lg text-xs font-bold uppercase tracking-widest transition-colors shadow-sm"
-                            >
-                                <ChevronsRight className="w-4 h-4 rotate-180" />
-                                Ticket Adicional - Derivado de NC-{parentTicket.numero_ticket}
-                            </button>
-                        </div>
-                    )}
-
-                    <div className="flex flex-col sm:flex-row justify-between items-start gap-4 mb-5">
-                        <div className="flex items-center gap-3 flex-1 min-w-0">
-                            <div className="h-12 w-12 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold text-lg shrink-0 shadow-sm border border-indigo-200">
-                                {ticket.profiles?.full_name?.charAt(0).toUpperCase() || <UserIcon className="w-6 h-6" />}
-                            </div>
-                            <div className="min-w-0 flex-1">
-                                <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 leading-tight break-words whitespace-normal">{ticket.titulo}</h2>
-                                <p className="text-[11px] sm:text-sm text-slate-500 font-medium mt-0.5">
-                                    Por <span className="text-slate-800 font-bold">{ticket.profiles?.full_name}</span> • {new Date(ticket.fecha_creacion).toLocaleDateString()}
-                                </p>
-                            </div>
-                        </div>
-
-                        <div className="flex flex-col sm:flex-row gap-2 shrink-0 w-full sm:w-auto">
-                            {(() => {
-                                const isCancellableState = ticket.estado !== 'anulado' && ticket.estado !== 'cerrado' && ticket.estado !== 'resuelto';
-                                const hoursSinceCreation = (new Date().getTime() - new Date(ticket.fecha_creacion).getTime()) / (1000 * 60 * 60);
-                                const isCreator = currentUserId === ticket.creado_por;
-                                const canCancel = isAdmin || (isCancellableState && isCreator && hoursSinceCreation <= 2);
-
-                                if (canCancel && isCancellableState) {
-                                    return (
-                                        <button
-                                            type="button"
-                                            onClick={() => setShowAnularModal(true)}
-                                            className="w-full sm:w-auto flex items-center justify-center px-4 py-2 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 transition-all text-xs font-black tracking-widest shadow-sm active:scale-95"
-                                        >
-                                            ANULAR TICKET
-                                        </button>
-                                    );
-                                }
-                                return null;
-                            })()}
-                            <button
+                                key={f.id}
                                 type="button"
-                                onClick={() => {
-                                    navigator.clipboard.writeText(`NC-${ticket.numero_ticket}`);
-                                    setCopied(true);
-                                    setTimeout(() => setCopied(false), 2000);
-                                }}
-                                className="w-full sm:w-auto flex items-center justify-center px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 transition-all text-white text-xs font-black tracking-widest shadow-lg active:scale-95"
+                                onClick={() => setFiltro(f.id)}
+                                className={`shrink-0 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold transition ${filtro === f.id ? 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200' : 'text-slate-500 hover:bg-slate-100'}`}
                             >
-                                {copied ? '¡COPIADO!' : `NC-${ticket.numero_ticket}`}
+                                {f.label}
+                                <span className={`tabular-nums text-[10px] rounded-full px-1.5 ${filtro === f.id ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-500'}`}>{f.count}</span>
                             </button>
-                        </div>
+                        ))}
                     </div>
+                    <button
+                        type="button"
+                        onClick={toggleOrden}
+                        className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold text-slate-500 hover:bg-slate-100 transition"
+                        title="Cambiar orden"
+                    >
+                        <ArrowUpDown className="w-3.5 h-3.5" />
+                        {orden === 'recientes' ? 'Más recientes primero' : 'Más antiguos primero'}
+                    </button>
+                </div>
 
-                    {ticket.restaurantes && (
-                        <div className="flex flex-wrap items-center gap-2 p-3 bg-slate-50 rounded-xl border border-slate-100 mb-5">
-                            <span className="text-[9px] font-black text-slate-400 uppercase tracking-[0.2em] w-full sm:w-auto mb-1 sm:mb-0">Ubicación</span>
-                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-slate-600">
-                                <span className="bg-white px-2.5 py-1 rounded-lg border border-slate-200 shadow-sm flex items-center gap-1">📍 {ticket.restaurantes.nombre_restaurante}</span>
-                                {ticket.tipo_servicio && (
-                                    <>
-                                        <ChevronsRight className="w-3.5 h-3.5 text-slate-300 shrink-0" />
-                                        <span className="bg-white px-2 sm:px-2.5 py-1 rounded-lg border border-slate-200 shadow-sm truncate max-w-[140px] sm:max-w-none">{ticket.tipo_servicio.nombre}</span>
-                                    </>
-                                )}
-                                {ticket.categoria && (
-                                    <>
-                                        <ChevronsRight className="w-3.5 h-3.5 text-slate-300 shrink-0" />
-                                        <span className="bg-white px-2 sm:px-2.5 py-1 rounded-lg border border-slate-200 shadow-sm truncate max-w-[140px] sm:max-w-none">{ticket.categoria.nombre}</span>
-                                    </>
-                                )}
-                                {ticket.subcategoria && (
-                                    <>
-                                        <ChevronsRight className="w-3.5 h-3.5 text-slate-300 shrink-0" />
-                                        <span className="bg-white px-2 sm:px-2.5 py-1 rounded-lg border border-slate-200 shadow-sm truncate max-w-[140px] sm:max-w-none">{ticket.subcategoria.nombre}</span>
-                                    </>
-                                )}
-                                {ticket.accion && (
-                                    <>
-                                        <ChevronsRight className="w-3.5 h-3.5 text-slate-300 shrink-0" />
-                                        <span className="bg-indigo-600 text-white px-2 sm:px-2.5 py-1 rounded-lg shadow-md truncate max-w-[140px] sm:max-w-none">{ticket.accion.nombre}</span>
-                                    </>
-                                )}
-                            </div>
+                {visibles.length === 0 ? (
+                    <div className="text-center py-10">
+                        <div className="mx-auto h-14 w-14 rounded-2xl bg-indigo-50 text-indigo-400 flex items-center justify-center mb-3">
+                            <MessageSquare className="w-7 h-7" />
                         </div>
-                    )}
-
-                    <div className="relative mt-6">
-                        <span className="absolute -top-2.5 left-4 bg-white px-2 text-[10px] font-black text-indigo-600 uppercase tracking-[0.15em]">
-                            Detalles de la Solicitud
-                        </span>
-
-                        {isEditingDesc ? (
-                            <div className="bg-white p-4 rounded-2xl border border-indigo-200 shadow-sm mt-3 pt-6">
-                                <textarea
-                                    value={editDescription}
-                                    onChange={(e) => setEditDescription(e.target.value)}
-                                    rows={5}
-                                    className="w-full text-sm p-3 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 mb-3 text-slate-700 bg-white"
-                                    placeholder="Modifica la descripción del ticket..."
-                                />
-                                <div className="flex justify-end gap-2">
-                                    <button
-                                        onClick={() => {
-                                            setIsEditingDesc(false);
-                                            setEditDescription(ticket.descripcion);
-                                        }}
-                                        disabled={isSavingDesc}
-                                        className="px-4 py-2 text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition-colors"
-                                    >
-                                        Cancelar
-                                    </button>
-                                    <button
-                                        onClick={async () => {
-                                            if (!editDescription.trim()) return;
-                                            setIsSavingDesc(true);
-                                            const result = await updateChildTicketDescription(ticket.id, editDescription);
-                                            setIsSavingDesc(false);
-                                            if (result?.error) {
-                                                alert(result.error);
-                                            } else {
-                                                setIsEditingDesc(false);
-                                                window.location.reload();
-                                            }
-                                        }}
-                                        disabled={isSavingDesc}
-                                        className="px-4 py-2 text-xs font-bold bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg transition-colors flex items-center gap-2"
-                                    >
-                                        {isSavingDesc ? 'Guardando...' : 'Guardar Cambios'}
-                                    </button>
-                                </div>
-                            </div>
-                        ) : (
-                            <div className="bg-white rounded-2xl border border-indigo-100/70 shadow-sm flex flex-col transition-colors hover:border-indigo-200">
-                                <div className="py-4">
-                                    <div className="overflow-x-hidden overflow-y-auto max-h-[170px] custom-scrollbar px-5 relative group">
-                                        <div dangerouslySetInnerHTML={{ __html: ticket.descripcion }} className="pr-2 pb-2 text-[13px] font-medium text-slate-700 prose prose-sm max-w-none leading-relaxed break-words" />
-
-                                        {ticket.ticket_padre_id && ticket.agente_asignado_id === currentUserId && !isEditingDesc && !['cerrado', 'resuelto', 'anulado'].includes(ticket.estado) && (
-                                            <button
-                                                onClick={() => setIsEditingDesc(true)}
-                                                className="absolute bottom-0 right-4 p-1.5 flex items-center justify-center text-indigo-600 bg-indigo-50 hover:bg-indigo-100 hover:text-indigo-700 rounded-lg transition-all opacity-0 group-hover:opacity-100 focus:opacity-100"
-                                                title="Editar descripción"
-                                            >
-                                                <Pencil strokeWidth={1.5} className="w-4 h-4" />
-                                            </button>
-                                        )}
-                                    </div>
-                                </div>
-                                {ticket.descripcion_editada && (
-                                    <div className="px-5 py-3 border-t border-slate-100 bg-slate-50/50 rounded-b-2xl flex justify-end mt-auto shrink-0">
-                                        <span className="italic text-[10px] text-slate-400 font-medium tracking-wide">
-                                            Detalles actualizados por: {ticket.modificado_por || 'Técnico'} - {formatDateAudit(ticket.fecha_modificacion || ticket.actualizado_en)}
-                                        </span>
-                                    </div>
-                                )}
-                            </div>
+                        <p className="text-sm font-bold text-slate-700">{chatMessages.length === 0 ? 'Aún no hay mensajes' : 'Nada con este filtro'}</p>
+                        {chatMessages.length === 0 && (
+                            <p className="text-xs text-slate-400 mt-1">{isTicketCerrado ? 'Este ticket se cerró sin conversación.' : 'Escribe abajo para iniciar la conversación.'}</p>
                         )}
                     </div>
-
-                    {ticket.adjuntos && ticket.adjuntos.length > 0 && (
-                        <div className="mt-5 pt-4 border-t border-gray-100">
-                            <h4 className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-3 flex items-center gap-1">
-                                <Paperclip className="w-3.5 h-3.5" /> Adjuntos ({ticket.adjuntos.length})
-                            </h4>
-                            <div className="flex flex-wrap gap-3">
-                                {ticket.adjuntos.map((url: string, index: number) => {
-                                    // REGLA MÁGICA: Si es foto o se llama blob, móstralo como imagen
-                                    const urlLower = url.toLowerCase();
-                                    const ext = urlLower.split('.').pop() || '';
-                                    const isImage = ['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(ext) || urlLower.includes('blob');
-
-                                    return isImage ? (
-                                        <a key={index} href={url} target="_blank" rel="noopener noreferrer" className="block w-24 h-24 sm:w-32 sm:h-32 overflow-hidden rounded-lg border border-gray-200 hover:opacity-90 transition-opacity shadow-sm">
-                                            <img src={url} alt="Adjunto" className="w-full h-full object-cover" />
-                                        </a>
-                                    ) : (
-                                        <a key={index} href={url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 p-2 bg-white border border-gray-200 rounded-lg hover:bg-indigo-50 transition-colors shadow-sm text-xs font-medium text-slate-600">
-                                            {getFileIcon(url)}
-                                            <span className="truncate max-w-[120px]">{url.split('/').pop()?.split('_').slice(1).join('_') || `Archivo ${index + 1}`}</span>
-                                        </a>
-                                    );
-                                })}
-                            </div>
-                        </div>
-                    )}
-                </div>
-
-                {/* CAJA DE RESPUESTA */}
-                <div className="p-4 bg-slate-50 border-b border-t border-slate-200 shrink-0">
-                    {ticket.estado === 'cerrado' || ticket.estado === 'resuelto' || ticket.estado === 'anulado' ? (
-                        <div className="flex flex-col gap-3">
-                            {ticket.estado === 'anulado' && (
-                                <div className="bg-red-50 text-center py-4 rounded-xl border border-red-200 text-red-600 font-bold text-sm flex items-center justify-center gap-2 shadow-sm">
-                                    <AlertTriangle className="w-5 h-5 shrink-0" />
-                                    <span>🚫 Este ticket ha sido anulado y ya no admite nuevas respuestas.</span>
-                                </div>
-                            )}
-
-                            {ticket.estado !== 'anulado' && ticket.firma_cliente && (
-                                <div className="p-4 border border-indigo-100 bg-indigo-50/50 rounded-xl flex sm:flex-row flex-col items-center justify-between gap-3">
-                                    <div className="text-center sm:text-left">
-                                        <h4 className="text-sm font-bold text-slate-800">Orden de Servicio Finalizada</h4>
-                                        <p className="text-xs text-slate-500 flex flex-col sm:flex-row sm:items-center gap-2 mt-1">
-                                            <span>El trabajo y firmas fueron registrados.</span>
-                                            {ticket.latitud_cierre !== null && ticket.latitud_cierre !== 0 && (
-                                                <a
-                                                    href={`https://www.google.com/maps/search/?api=1&query=${ticket.latitud_cierre},${ticket.longitud_cierre}`}
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    className="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-100/80 hover:bg-emerald-200 text-emerald-700 border border-emerald-200/60 rounded text-[10px] font-bold uppercase tracking-widest transition-colors w-max mx-auto sm:mx-0"
-                                                >
-                                                    📍 Ubicación Verificada
-                                                </a>
-                                            )}
-                                        </p>
-                                    </div>
-                                    <PDFDownloadLink
-                                        key={ticket.estado + (ticket.receptor_nombre || '') + (inventarioTicket?.length || 0)}
-                                        document={<ActaCierrePDF ticket={ticket} materiales={inventarioTicket} notas={ticket.notas_cierre || ''} firmaClienteUrl={ticket.firma_cliente} firmaTecnicoUrl={ticket.firma_tecnico || ''} agenteNombre={ticket.agente?.full_name || 'Técnico'} ayudantesNombres={ayudantesNombres} />}
-                                        fileName={`Acta_Servicio_NC-${ticket.numero_ticket}.pdf`}
-                                        className="inline-flex items-center gap-2 px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold rounded-lg shadow-sm transition-colors"
-                                    >
-                                        {/* @ts-ignore */}
-                                        {({ loading }) => (loading ? '⏳ Generando...' : '📄 Descargar Acta PDF')}
-                                    </PDFDownloadLink>
-                                </div>
-                            )}
-
-                            {ticket.estado !== 'anulado' && (
-                                <div className="bg-gray-50 text-center py-4 rounded-xl border border-gray-200 text-slate-500 font-medium text-sm">
-                                    Este ticket ha sido cerrado/resuelto. Ya no admite respuestas.
-                                </div>
-                            )}
-                        </div>
-                    ) : (
-                        <form onSubmit={handleSendMessage} className="relative flex flex-col gap-2">
-                            {selectedFiles.length > 0 && (
-                                <div className="flex flex-wrap gap-2 bg-gray-50 p-2 rounded-lg border border-gray-100 mb-1">
-                                    {selectedFiles.map((f, i) => (
-                                        <span key={i} className="text-xs bg-indigo-100 text-indigo-800 font-medium px-2 py-1 rounded-md border border-indigo-200 flex items-center gap-2">
-                                            <Paperclip className="w-3 h-3" />
-                                            <span className="truncate max-w-[150px]">{f.name}</span>
-                                            <button type="button" onClick={() => setSelectedFiles(prev => prev.filter((_, idx) => idx !== i))} className="hover:text-red-500 ml-1 font-bold">
-                                                <XCircle className="w-4 h-4" />
-                                            </button>
-                                        </span>
-                                    ))}
-                                </div>
-                            )}
-
-                            <div className="border border-slate-300 rounded-2xl overflow-hidden bg-white flex flex-col shadow-sm">
-                                {/* ref para medir la altura real de la toolbar de Quill (varía en móvil/desktop) */}
-                                <div className="relative" ref={quillEditorRef}>
-                                    <ReactQuill
-                                        theme="snow"
-                                        value={newMessage}
-                                        onChange={setNewMessage}
-                                        placeholder="Escribe tu mensaje..."
-                                        className="text-slate-900 flex-1 [&_.ql-editor]:min-h-[100px] [&_.ql-container]:!border-0 [&_.ql-toolbar]:!border-0 [&_.ql-toolbar]:!border-b [&_.ql-toolbar]:!border-slate-200 [&_.ql-toolbar]:bg-slate-50/50"
-                                    />
-                                </div>
-
-                                <input
-                                    type="file"
-                                    multiple
-                                    ref={fileInputRef}
-                                    onChange={async (e) => {
-                                        if (e.target.files) {
-                                            const filesArray = Array.from(e.target.files);
-                                            const processedFiles = await Promise.all(filesArray.map(async (file) => {
-                                                if (file.type.startsWith('image/')) {
-                                                    try {
-                                                        return await imageCompression(file, { maxSizeMB: 0.8, maxWidthOrHeight: 1920, useWebWorker: true });
-                                                    } catch (error) {
-                                                        console.error('Error compressing image', error);
-                                                        return file;
-                                                    }
-                                                }
-                                                return file;
-                                            }));
-                                            setSelectedFiles(processedFiles);
-                                        }
-                                    }}
-                                    className="hidden"
-                                    accept=".pdf,.jpg,.jpeg,.png,.xlsx,.csv,.docx"
-                                />
-
-                                <div className="bg-slate-50 p-3 sm:p-2 border-t border-slate-200 shrink-0 flex items-end sm:items-center justify-between gap-2">
-                                    <div className="flex items-center gap-1">
-                                        {/* Desktop: botón en la barra inferior del editor */}
-                                        {isTecnicoAsignado && !isTicketCerrado && (
-                                            <button
-                                                type="button"
-                                                onClick={() => setShowSolicitarModal(true)}
-                                                className="hidden sm:flex items-center gap-2 px-3 py-2 text-sm font-bold text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50 rounded-lg transition-colors border border-transparent hover:border-indigo-200 bg-indigo-50/50"
-                                            >
-                                                <ClipboardPen className="w-4 h-4 shrink-0" />
-                                                Solicitar Materiales
-                                            </button>
-                                        )}
-                                        <button
-                                            type="button"
-                                            onClick={() => fileInputRef.current?.click()}
-                                            className="flex items-center gap-2 px-3 py-2 text-sm font-bold text-gray-500 hover:text-indigo-600 hover:bg-white rounded-lg transition-colors border border-transparent hover:border-gray-300 bg-gray-100"
-                                        >
-                                            <Paperclip className="w-4 h-4" />
-                                            <span className="hidden sm:inline">Adjuntar</span>
-                                        </button>
-                                    </div>
-
-                                    <div className="flex flex-col sm:flex-row items-end sm:items-center gap-2 sm:gap-4 w-auto">
-                                        {(isAgent || isAdmin) && (
-                                            <button
-                                                type="button"
-                                                role="switch"
-                                                aria-checked={isInternalNote}
-                                                onClick={() => setIsInternalNote(v => !v)}
-                                                className="flex items-center gap-2.5 cursor-pointer select-none px-2.5 py-1.5 rounded-lg hover:bg-white/60 transition-colors"
-                                            >
-                                                {/* Track */}
-                                                <span className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-200 ${isInternalNote ? 'bg-indigo-600' : 'bg-slate-300'}`}>
-                                                    {/* Thumb */}
-                                                    <span className={`inline-flex h-3.5 w-3.5 items-center justify-center transform rounded-full bg-white shadow-sm transition-transform duration-200 ${isInternalNote ? 'translate-x-4' : 'translate-x-0.5'}`}>
-                                                        {isInternalNote && <Lock className="w-2 h-2 text-indigo-600" />}
-                                                    </span>
-                                                </span>
-                                                <span className={`text-[11px] sm:text-xs font-bold transition-colors duration-200 ${isInternalNote ? 'text-indigo-700' : 'text-slate-500'}`}>
-                                                    {isInternalNote
-                                                        ? <><span>Comentario interno</span><span className="font-normal text-slate-400 hidden lg:inline ml-1">(solo staff Systel)</span></>
-                                                        : 'Nota Pública (visible para cliente)'
-                                                    }
-                                                </span>
-                                            </button>
-                                        )}
-                                        <div className="flex items-center h-10 w-full sm:w-auto relative">
-                                            <button
-                                                type="submit"
-                                                disabled={(!newMessage.replace(/(<([^>]+)>)/gi, "").trim() && selectedFiles.length === 0) || isSubmitting}
-                                                className={`h-full w-full sm:w-auto px-6 bg-brand-primary text-white font-bold text-sm hover:bg-brand-secondary disabled:opacity-50 transition-colors shadow-sm flex items-center justify-center ${isAgent && ticket.estado !== 'resuelto' ? 'rounded-l-lg border-r border-brand-secondary' : 'rounded-lg'}`}
-                                            >
-                                                Responder
-                                            </button>
-
-                                            {isAgent && ticket.estado !== 'resuelto' && (
-                                                <>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setIsSplitOpen(!isSplitOpen)}
-                                                        className="h-full px-3 bg-brand-primary text-white rounded-r-lg hover:bg-brand-secondary transition-colors shadow-sm flex items-center justify-center border-l border-white/20"
-                                                    >
-                                                        <ChevronDown className="w-4 h-4" />
-                                                    </button>
-
-                                                    {isSplitOpen && (
-                                                        <>
-                                                            <div className="fixed inset-0 z-30" onClick={() => setIsSplitOpen(false)}></div>
-                                                            <div className="absolute right-0 bottom-full mb-2 w-64 bg-white rounded-xl shadow-xl border border-gray-100 overflow-hidden py-1 z-40">
-                                                                <button type="button" onClick={() => { setIsSplitOpen(false); setShowVisitPopover(true); }} className="w-full text-left px-4 py-3 text-sm font-bold text-sky-700 hover:bg-sky-50 flex items-center gap-2 transition-colors">
-                                                                    <Calendar className="w-5 h-5" /> Responder y Programar Visita
-                                                                </button>
-                                                            </div>
-                                                        </>
-                                                    )}
-
-                                                    {showVisitPopover && (
-                                                        <>
-                                                            <div className="fixed inset-0 z-30" onClick={() => setShowVisitPopover(false)}></div>
-                                                            <div className="absolute right-0 bottom-full mb-2 w-72 bg-white rounded-xl shadow-xl border border-gray-100 p-4 z-40">
-                                                                <h4 className="text-sm font-bold text-gray-900 mb-2">Programar Visita</h4>
-                                                                <input type="date" required value={visitDate} onChange={e => setVisitDate(e.target.value)} className="w-full text-sm font-medium border border-gray-300 rounded-lg py-2 px-3 mb-3 focus:ring-2 focus:ring-indigo-500" />
-                                                                <div className="flex gap-2 justify-end">
-                                                                    <button type="button" onClick={() => setShowVisitPopover(false)} className="px-3 py-1.5 text-xs font-semibold text-gray-500 hover:bg-gray-100 rounded-lg">Cancelar</button>
-                                                                    <button type="button" onClick={handleScheduleVisit} disabled={isSubmitting || !visitDate} className="px-3 py-1.5 text-xs font-bold text-white bg-brand-primary hover:bg-brand-secondary rounded-lg">Confirmar</button>
-                                                                </div>
-                                                            </div>
-                                                        </>
-                                                    )}
-                                                </>
-                                            )}
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            {/* Móvil: botón ancho completo debajo del editor */}
-                            {isTecnicoAsignado && !isTicketCerrado && (
-                                <button
-                                    type="button"
-                                    onClick={() => setShowSolicitarModal(true)}
-                                    className="sm:hidden w-full mt-2 flex items-center justify-center gap-2 py-3 text-sm font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-xl border border-indigo-200 transition-colors"
-                                >
-                                    <ClipboardPen className="w-4 h-4 shrink-0" />
-                                    Solicitar Materiales
-                                </button>
-                            )}
-                        </form>
-                    )}
-                </div>
-
-                {/* FLUJO DE CONVERSACIÓN */}
-                <div className="p-6 bg-gray-50/50 space-y-6 pb-10 rounded-b-2xl flex-1">
-                    {messages.length === 0 ? (
-                        <div className="text-center py-10">
-                            <MessageSquare className="w-12 h-12 text-gray-300 mx-auto mb-3" />
-                            <h3 className="text-sm font-medium text-gray-900">No hay mensajes aún</h3>
-                        </div>
-                    ) : (
-                        (() => {
-                            let commentCounter = 0;
-                            return messages.map((msg) => {
-                                const isMe = msg.sender_id === currentUserId;
-                                const isAgentMsg = msg.profiles?.rol === 'TECNICO';
-
-                                if (msg.tipo_evento === 'anulacion') {
-                                    return (
-                                        <div key={msg.id} className="flex justify-center my-6 w-full px-4">
-                                            <div className="bg-red-50 border border-red-300 rounded-2xl p-5 flex items-start gap-4 max-w-2xl w-full shadow-sm">
-                                                <div className="p-3 bg-white text-red-600 rounded-xl shrink-0 shadow-sm border border-red-100 flex items-center justify-center">
-                                                    <span className="text-2xl">🚫</span>
-                                                </div>
-                                                <div className="flex flex-col flex-1">
-                                                    <div className="flex justify-between items-start mb-1">
-                                                        <h4 className="text-sm font-black text-red-800 uppercase tracking-widest">Ticket Anulado</h4>
-                                                        <span className="text-xs font-bold text-red-400">{timeAgo(msg.creado_en)}</span>
-                                                    </div>
-                                                    <p className="text-sm font-bold text-slate-800 mb-1">Por {msg.profiles?.full_name || 'Desconocido'}</p>
-                                                    <p className="text-sm text-slate-600 bg-white/60 p-3 rounded-lg border border-red-100 mt-2 font-medium italic">
-                                                        {msg.mensaje}
-                                                    </p>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    );
-                                }
-
-                                if (msg.tipo_evento === 'ticket_hijo') {
-                                    let childInfo = { childId: '', childNum: '' };
-                                    try {
-                                        childInfo = JSON.parse(msg.mensaje);
-                                    } catch (e) {
-                                        // Fallback if parsing fails
-                                    }
-
-                                    return (
-                                        <div key={msg.id} className="flex justify-center my-8 w-full px-4 relative">
-                                            <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4 max-w-2xl w-full relative z-10">
-                                                <div className="h-10 w-10 sm:h-12 sm:w-12 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shadow-lg grow-0 shrink-0 ring-4 ring-gray-50 z-20">
-                                                    <Link2 className="w-5 h-5 sm:w-6 sm:h-6 text-white" />
-                                                </div>
-                                                <div className="bg-white border text-center sm:text-left border-indigo-100 rounded-xl p-4 sm:p-5 flex-1 shadow-sm flex flex-col justify-between gap-3 relative mt-2 sm:mt-0">
-                                                    <p className="text-sm text-slate-700 font-medium leading-relaxed">
-                                                        🔗 Se ha generado un nuevo Ticket Adicional (ID: <Link href={`/dashboard/ticket/${childInfo.childId}`} className="text-indigo-600 font-black hover:text-indigo-800 hover:underline px-1 py-0.5 rounded-md bg-indigo-50 transition-colors">NC-{childInfo.childNum}</Link>) vinculado a este ticket.
-                                                    </p>
-                                                    <div className="flex sm:justify-end justify-center border-t border-slate-50 pt-3 mt-1">
-                                                        <span className="text-[10px] sm:text-[11px] text-slate-400 font-medium italic">
-                                                            Creado por: {msg.profiles?.full_name || 'Sistema'} • {new Date(msg.creado_en).toLocaleString('es-CL', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                                                        </span>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                            {/* Connector line behind */}
-                                            <div className="absolute top-0 bottom-0 left-1/2 sm:left-[3.5rem] w-px bg-indigo-100 -z-10" />
-                                        </div>
-                                    );
-                                }
-
-                                if (msg.tipo_evento === 'visita_programada') {
-                                    let cleanMessage = msg.mensaje || '';
-                                    cleanMessage = cleanMessage.replace(/^Nota del agente:\s*/i, '');
-                                    return (
-                                        <div key={msg.id} className="flex justify-center my-8 w-full px-4">
-                                            <div className="bg-indigo-50/50 border border-indigo-100 rounded-2xl shadow-sm flex flex-col items-center text-center w-full max-w-2xl overflow-hidden">
-                                                <div className="bg-indigo-600 w-full py-3 px-6 flex items-center justify-between text-white">
-                                                    <div className="flex items-center gap-3">
-                                                        <Calendar className="w-5 h-5 text-white" />
-                                                        <div className="flex flex-col text-left">
-                                                            <span className="font-bold text-sm tracking-wide">Visita Programada</span>
-                                                        </div>
-                                                    </div>
-                                                    <div className="font-semibold text-sm bg-indigo-700/50 px-3 py-1 rounded-full border border-indigo-500/50">
-                                                        {ticket.fecha_programada ? new Intl.DateTimeFormat('es-CL', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(ticket.fecha_programada)) : 'Fecha pendiente'}
-                                                    </div>
-                                                </div>
-                                                {cleanMessage && cleanMessage.trim() !== '' && (
-                                                    <div className="w-full p-5">
-                                                        <div className="bg-white border border-indigo-100 rounded-xl p-4 text-left shadow-sm relative mt-2">
-                                                            <span className="absolute -top-2.5 left-4 bg-indigo-100 text-indigo-800 text-[10px] font-bold px-2 py-0.5 rounded uppercase">Nota del agente</span>
-                                                            <div className="prose prose-sm prose-indigo max-w-none text-slate-700" dangerouslySetInnerHTML={{ __html: cleanMessage }} />
-                                                        </div>
-                                                    </div>
-                                                )}
-                                            </div>
-                                        </div>
-                                    );
-                                }
-
-                                if (msg.es_sistema) {
-                                    const viaticoMatch = msg.mensaje?.match(/Viático de \$(\d+) asignado\. Comentario: (.*)/);
-                                    if (viaticoMatch) {
-                                        const montoNum = parseInt(viaticoMatch[1], 10);
-                                        const montoFmt = montoNum.toLocaleString('es-CL');
-                                        const comentarioViatico = viaticoMatch[2];
-                                        return (
-                                            <div key={msg.id} className="flex flex-col sm:flex-row gap-2 sm:gap-4 w-full px-2 sm:px-0">
-                                                {/* Avatar Systel */}
-                                                <div className="hidden sm:flex shrink-0 h-10 w-10 rounded-full items-center justify-center text-sm font-bold shadow-sm bg-emerald-100 text-emerald-700 ring-2 ring-emerald-200">
-                                                    S
-                                                </div>
-                                                {/* Tarjeta viático */}
-                                                <div className="flex-1 relative shadow-sm bg-emerald-50 border border-emerald-100 border-l-[4px] border-l-emerald-500 rounded-r-xl rounded-tl-xl rounded-bl-none p-4 sm:p-5">
-                                                    <div className="flex justify-between items-start mb-2 pr-2">
-                                                        <div className="flex items-center gap-1.5">
-                                                            <Banknote className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                                                            <span className="text-[10px] font-black text-emerald-700 uppercase tracking-widest">Viático Asignado</span>
-                                                        </div>
-                                                        <span className="text-xs text-slate-400 shrink-0">{timeAgo(msg.creado_en)}</span>
-                                                    </div>
-                                                    <p className="text-base font-black text-emerald-800">${montoFmt}</p>
-                                                    {comentarioViatico && (
-                                                        <p className="text-xs text-slate-500 mt-1 italic">"{comentarioViatico}"</p>
-                                                    )}
-                                                </div>
-                                            </div>
-                                        );
-                                    }
-                                    return (
-                                        <div key={msg.id} className="flex justify-center my-4 w-full">
-                                            <div className="bg-slate-100 text-slate-500 px-4 py-1.5 rounded-full text-xs font-medium italic border border-slate-200">
-                                                {msg.mensaje}
-                                            </div>
-                                        </div>
-                                    );
-                                }
-
-                                if (!msg.es_sistema && msg.mensaje?.match(/^TICKET PENDIENTE:/i)) {
-                                    const motivo = msg.mensaje.replace(/^TICKET PENDIENTE:\s*/i, '').trim();
-                                    return (
-                                        <div key={msg.id} className="w-full my-4 px-2 sm:px-0">
-                                            <div className="bg-yellow-50 border-l-4 border-yellow-400 p-4 rounded-md shadow-sm w-full">
-                                                <div className="flex items-start gap-3">
-                                                    <Clock className="w-4 h-4 text-yellow-500 mt-0.5 shrink-0" />
-                                                    <div className="flex-1 min-w-0">
-                                                        <p className="text-yellow-800 font-bold text-sm">Ticket Pausado</p>
-                                                        <p className="text-yellow-700 text-sm mt-1">{motivo}</p>
-                                                        <p className="text-yellow-500 text-xs mt-2 font-medium">
-                                                            {formatDateAudit(msg.creado_en)} · {msg.profiles?.full_name || 'Agente'}
-                                                        </p>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    );
-                                }
-
-                                commentCounter++;
-                                return (
-                                    <div key={msg.id} className={`flex flex-col sm:flex-row gap-2 sm:gap-4 w-full px-2 sm:px-0 ${msg.es_interno ? 'my-1' : ''}`}>
-                                        {/* Avatar — limpio, sin overlays */}
-                                        <div className={`hidden sm:flex shrink-0 h-10 w-10 rounded-full items-center justify-center text-sm font-bold shadow-sm ${msg.es_interno ? 'bg-amber-100 text-amber-700 ring-2 ring-amber-200' : isAgentMsg ? 'bg-orange-100 text-orange-700 ring-2 ring-white' : 'bg-indigo-100 text-indigo-700 ring-2 ring-white'}`}>
-                                            {msg.profiles?.full_name?.charAt(0).toUpperCase() || 'U'}
-                                        </div>
-
-                                        {/* Tarjeta */}
-                                        <div className={`flex-1 min-w-0 relative shadow-sm ${
-                                            msg.es_interno
-                                                ? 'bg-amber-50 border border-amber-100 border-l-[4px] border-l-amber-500 rounded-r-xl rounded-tl-xl rounded-bl-none p-4 sm:p-5'
-                                                : 'bg-white border border-gray-200 rounded-xl p-4 sm:p-5'
-                                        }`}>
-
-                                            {/* Contador */}
-                                            <div className={`absolute top-4 right-4 text-xs font-bold px-2 py-1 rounded-md ${msg.es_interno ? 'bg-amber-100 text-amber-700' : 'text-slate-400 bg-slate-100'}`}>
-                                                #{commentCounter}
-                                            </div>
-
-                                            {/* Header */}
-                                            <div className="flex justify-between items-start mb-3 pr-12">
-                                                <div className="flex flex-col gap-1">
-                                                    <div className="flex items-center gap-2 flex-wrap">
-                                                        <span className="font-semibold text-gray-800 text-sm">{msg.profiles?.full_name || 'Usuario desconocido'}</span>
-                                                        {isAgentMsg && !msg.es_interno && <span className="px-2 py-0.5 rounded-md bg-orange-100 text-orange-800 text-[10px] uppercase font-bold tracking-wider">Agente</span>}
-                                                        {isMe && !isAgentMsg && !msg.es_interno && <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-600 text-[10px] uppercase font-bold tracking-wider">Tú</span>}
-                                                    </div>
-                                                    {/* Badge de seguridad — solo en notas internas */}
-                                                    {msg.es_interno && (
-                                                        <div className="flex items-center gap-1.5">
-                                                            <ShieldCheck className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                                                            <span className="text-[10px] font-semibold text-amber-700 tracking-wide uppercase">Comentario Interno - Systel</span>
-                                                        </div>
-                                                    )}
-                                                </div>
-                                                <span className="text-xs text-slate-400 font-medium shrink-0">{timeAgo(msg.creado_en)}</span>
-                                            </div>
-
-                                            {/* Contenido */}
-                                            <div className="prose prose-sm max-w-none text-slate-800 max-h-[350px] overflow-x-hidden overflow-y-auto pb-2 custom-scrollbar break-words [&_*]:break-words [&_*]:max-w-full" dangerouslySetInnerHTML={{ __html: msg.mensaje }} />
-
-                                            {/* Adjuntos */}
-                                            {msg.adjuntos && msg.adjuntos.length > 0 && (
-                                                <div className={`mt-4 pt-4 flex flex-wrap gap-3 ${msg.es_interno ? 'border-t border-indigo-100' : 'border-t border-gray-50'}`}>
-                                                    {msg.adjuntos.map((url: string, idx: number) => {
-                                                        const urlLower = url.toLowerCase();
-                                                        const ext = urlLower.split('.').pop() || '';
-                                                        const isImage = ['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(ext) || urlLower.includes('blob');
-
-                                                        return isImage ? (
-                                                            <a key={idx} href={url} target="_blank" rel="noreferrer" className="block w-48 h-32 overflow-hidden rounded-lg border border-gray-200 hover:opacity-90 transition-opacity shadow-sm">
-                                                                <img src={url} alt="Imagen adjunta" className="w-full h-full object-cover" />
-                                                            </a>
-                                                        ) : (
-                                                            <a key={idx} href={url} target="_blank" rel="noreferrer" className="flex items-center gap-3 p-3 rounded-lg border border-gray-200 shadow-sm text-sm hover:bg-gray-50 bg-white group transition-colors w-full sm:w-auto">
-                                                                {getFileIcon(url)}
-                                                                <span className="truncate max-w-[200px] font-medium text-gray-700 group-hover:text-indigo-600">{url.split('/').pop()?.split('_').slice(1).join('_') || `Adjunto ${idx + 1}`}</span>
-                                                            </a>
-                                                        );
-                                                    })}
-                                                </div>
-                                            )}
-                                        </div>
-                                    </div>
-                                );
-                            }).reverse();
-                        })()
-                    )}
-
-                    {ticket.estado === 'cerrado' && (
-                        <div className="mt-8 p-6 bg-emerald-50/80 border border-emerald-200 rounded-xl flex flex-col items-center text-center">
-                            <CheckCircle2 className="w-12 h-12 text-emerald-600 mb-3" />
-                            <h3 className="text-xl font-bold text-gray-900 mb-1">Resolución Aceptada</h3>
-                            <p className="text-sm text-gray-600">El ticket ha sido finalizado con éxito.</p>
-                        </div>
-                    )}
-                    <div ref={messagesEndRef} />
-                </div>
-
-                {ticket.estado === 'resuelto' && currentUserId === ticket.creado_por && (
-                    <div className="p-5 mx-6 mb-6 bg-emerald-50 border border-emerald-200 rounded-xl shadow-sm">
-                        <div className="flex gap-4 items-start">
-                            <CheckCircle2 className="w-6 h-6 text-emerald-600" />
-                            <div className="flex-1">
-                                <h4 className="text-lg font-bold text-gray-900 mb-1">Solución Propuesta</h4>
-                                <p className="text-sm text-gray-600 mb-4">Por favor revisa y aprueba si el problema fue resuelto.</p>
-                                <div className="flex flex-wrap gap-3">
-                                    <button onClick={() => setShowApproveModal(true)} className="px-5 py-2.5 bg-emerald-600 text-white font-bold rounded-lg hover:bg-emerald-700 transition-colors">Aceptar Solución</button>
-                                    <button onClick={() => setShowRejectModal(true)} className="px-5 py-2.5 bg-white text-gray-700 font-bold border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors">Rechazar</button>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
+                ) : (
+                    <ol className="relative">
+                        <span aria-hidden className="absolute left-[17px] top-2 bottom-2 w-px bg-slate-200" />
+                        {visibles.map((msg) => {
+                            const dia = etiquetaDia(msg.creado_en);
+                            const showDay = dia !== lastDay;
+                            lastDay = dia;
+                            return (
+                                <Fragment key={msg.id}>
+                                    {showDay && (
+                                        <li className="relative pb-3">
+                                            <span className="relative inline-flex items-center rounded-full bg-white ring-1 ring-slate-200 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 first-letter:uppercase">
+                                                {dia}
+                                            </span>
+                                        </li>
+                                    )}
+                                    <FeedItem msg={msg} ticket={ticket} isMe={msg.sender_id === currentUserId} />
+                                </Fragment>
+                            );
+                        })}
+                    </ol>
                 )}
+
+                <div ref={messagesEndRef} />
             </div>
 
-            {/* MODALES DE RESOLUCIÓN */}
-            {showApproveModal && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
-                    <div className="bg-white rounded-2xl w-full max-w-md p-6 relative shadow-2xl">
-                        <h3 className="text-xl font-bold text-slate-900 mb-2">Califica el servicio</h3>
-                        <div className="flex justify-center gap-2 mb-6 mt-4">
-                            {[1, 2, 3, 4, 5].map(star => (
-                                <button key={star} onClick={() => setRating(star)} className="focus:outline-none">
-                                    <Star className={`w-10 h-10 transition-colors ${rating >= star ? 'text-yellow-400 fill-yellow-400' : 'text-gray-200'}`} />
-                                </button>
-                            ))}
-                        </div>
-                        <textarea value={feedback} onChange={e => setFeedback(e.target.value)} placeholder="Comentario adicional (Opcional)..." className="w-full p-3 border rounded-lg text-sm mb-6 focus:ring-2 focus:ring-indigo-500 outline-none" rows={3} />
-                        <div className="flex gap-3 justify-end">
-                            <button onClick={() => setShowApproveModal(false)} className="px-5 py-2 text-gray-600 font-semibold">Cancelar</button>
-                            <button disabled={isSubmitting || rating === 0} onClick={handleApprove} className="px-5 py-2 bg-indigo-600 text-white font-bold rounded-lg disabled:opacity-50">Guardar</button>
-                        </div>
+            {/* Aprobar solución (solicitante) */}
+            {ticket.estado === 'resuelto' && currentUserId === ticket.creado_por && (
+                <div className="mx-3 sm:mx-6 mb-4 rounded-2xl bg-emerald-50 ring-1 ring-emerald-200 p-4 sm:p-5">
+                    <p className="text-base font-black text-slate-900">¿Quedó resuelto tu problema?</p>
+                    <p className="text-sm text-slate-600 mt-0.5 mb-3">Revisa la solución propuesta y confírmala.</p>
+                    <div className="grid grid-cols-2 sm:flex gap-2">
+                        <button onClick={() => { setResolutionError(null); setShowApproveModal(true); }} className="px-5 py-3 bg-emerald-600 text-white font-bold rounded-xl hover:bg-emerald-700">Aceptar solución</button>
+                        <button onClick={() => { setResolutionError(null); setShowRejectModal(true); }} className="px-5 py-3 bg-white text-slate-700 font-bold ring-1 ring-slate-300 rounded-xl hover:bg-slate-50">Rechazar</button>
                     </div>
                 </div>
+            )}
+
+            {/* Editor / estado cerrado */}
+            {isTicketCerrado ? (
+                <div className="p-3 sm:p-5 border-t border-slate-100 rounded-b-3xl bg-slate-50/60 space-y-3">
+                    {ticket.estado === 'anulado' ? (
+                        <div className="flex items-center gap-3 rounded-2xl bg-rose-50 ring-1 ring-rose-200 px-4 py-3 text-sm font-semibold text-rose-700">
+                            <Ban className="w-5 h-5 shrink-0" /> Este ticket fue anulado y ya no admite respuestas.
+                        </div>
+                    ) : (
+                        <p className="text-center text-xs font-semibold text-slate-400">Este ticket está cerrado y ya no admite respuestas. El acta está arriba, en la cabecera.</p>
+                    )}
+                </div>
+            ) : (
+                <form
+                    onSubmit={handleSendMessage}
+                    className="sticky bottom-0 z-20 rounded-b-3xl border-t border-slate-200 bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/85 p-2.5 sm:p-4 pb-[max(0.625rem,env(safe-area-inset-bottom))]"
+                >
+                    {canInternal && (
+                        <div className="flex items-center gap-1 mb-2">
+                            <button
+                                type="button"
+                                onClick={() => setIsInternalNote(false)}
+                                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold transition ${!isInternalNote ? 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200' : 'text-slate-500 hover:bg-slate-100'}`}
+                            >
+                                <Globe className="w-3.5 h-3.5" /> Visible al cliente
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setIsInternalNote(true)}
+                                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold transition ${isInternalNote ? 'bg-amber-500 text-white' : 'text-slate-500 hover:bg-slate-100'}`}
+                            >
+                                <Lock className="w-3.5 h-3.5" /> Nota interna
+                            </button>
+                        </div>
+                    )}
+
+                    {selectedFiles.length > 0 && (
+                        <div className="flex gap-2 overflow-x-auto pb-2 [scrollbar-width:none]">
+                            {selectedFiles.map((f, i) => (
+                                <span key={i} className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-indigo-50 ring-1 ring-indigo-100 pl-2.5 pr-1 py-1 text-xs font-semibold text-indigo-800">
+                                    <Paperclip className="w-3 h-3" />
+                                    <span className="truncate max-w-[140px]">{f.name}</span>
+                                    <button type="button" onClick={() => setSelectedFiles(p => p.filter((_, idx) => idx !== i))} className="p-0.5 rounded-md hover:bg-indigo-100" aria-label="Quitar">
+                                        <X className="w-3.5 h-3.5" />
+                                    </button>
+                                </span>
+                            ))}
+                        </div>
+                    )}
+
+                    <div className={`flex items-end gap-1.5 sm:gap-2 rounded-2xl ring-1 transition ${isInternalNote ? 'ring-amber-300 bg-amber-50/60' : 'ring-slate-200 bg-slate-50 focus-within:ring-2 focus-within:ring-indigo-200 focus-within:bg-white'}`}>
+                        {/* Más acciones */}
+                        <div className="relative shrink-0 p-1">
+                            <button
+                                type="button"
+                                onClick={() => setPlusOpen(o => !o)}
+                                className={`h-10 w-10 rounded-xl flex items-center justify-center transition ${plusOpen ? 'bg-indigo-600 text-white rotate-45' : 'text-slate-500 hover:bg-white hover:text-slate-900'}`}
+                                aria-label="Más acciones"
+                            >
+                                <Plus className="w-5 h-5" />
+                            </button>
+                            {plusOpen && (
+                                <>
+                                    <div className="fixed inset-0 z-30" onClick={() => setPlusOpen(false)} />
+                                    <div className="absolute left-0 bottom-full mb-2 z-40 w-64 rounded-2xl bg-white shadow-2xl ring-1 ring-slate-200 p-1.5">
+                                        <MenuItem icon={Paperclip} label="Adjuntar archivo" hint="Fotos, PDF, Excel" onClick={() => { setPlusOpen(false); fileInputRef.current?.click(); }} />
+                                        {isTecnicoAsignado && (
+                                            <MenuItem icon={ClipboardPen} label="Solicitar materiales" hint="Pedido a bodega" tone="indigo" onClick={() => { setPlusOpen(false); setShowSolicitarModal(true); }} />
+                                        )}
+                                        {isAgent && ticket.estado !== 'resuelto' && (
+                                            <MenuItem icon={Calendar} label="Programar visita" hint="Envía tu mensaje con fecha" tone="purple" onClick={() => { setPlusOpen(false); setShowVisitPopover(true); }} />
+                                        )}
+                                        <MenuItem icon={Type} label={showFormat ? 'Ocultar formato' : 'Mostrar formato'} hint="Negrita, listas, enlaces" onClick={() => { setPlusOpen(false); setShowFormat(s => !s); }} />
+                                    </div>
+                                </>
+                            )}
+                        </div>
+
+                        <div
+                            ref={quillEditorRef}
+                            className={`min-w-0 flex-1 py-1 ${showFormat ? '' : '[&_.ql-toolbar]:!hidden'} [&_.ql-container]:!border-0 [&_.ql-toolbar]:!border-0 [&_.ql-toolbar]:!px-0 [&_.ql-editor]:!px-1 [&_.ql-editor]:!py-2.5 [&_.ql-editor]:min-h-[44px] [&_.ql-editor]:max-h-[180px] [&_.ql-editor]:overflow-y-auto [&_.ql-editor]:text-[15px] [&_.ql-editor.ql-blank::before]:!left-1 [&_.ql-editor.ql-blank::before]:!not-italic [&_.ql-editor.ql-blank::before]:!text-slate-400`}
+                        >
+                            <ReactQuill
+                                theme="snow"
+                                value={newMessage}
+                                onChange={setNewMessage}
+                                placeholder={isInternalNote ? 'Nota interna, solo la ve el equipo Systel…' : 'Escribe un mensaje…'}
+                            />
+                        </div>
+
+                        <div className="relative shrink-0 p-1">
+                            <button
+                                type="submit"
+                                disabled={!canSend}
+                                className={`h-10 sm:w-auto sm:px-4 w-10 rounded-xl flex items-center justify-center gap-2 text-sm font-black text-white shadow transition disabled:opacity-30 disabled:shadow-none active:scale-95 ${isInternalNote ? 'bg-amber-500 hover:bg-amber-600' : 'bg-indigo-600 hover:bg-indigo-700'}`}
+                                aria-label="Enviar"
+                            >
+                                {isSubmitting ? <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <Send className="w-4 h-4" />}
+                                <span className="hidden sm:inline">Enviar</span>
+                            </button>
+
+                            {showVisitPopover && (
+                                <>
+                                    <div className="fixed inset-0 z-30" onClick={() => setShowVisitPopover(false)} />
+                                    <div className="absolute right-0 bottom-full mb-2 w-72 rounded-2xl bg-white shadow-2xl ring-1 ring-slate-200 p-4 z-40">
+                                        <p className="text-sm font-black text-slate-900 mb-1">Programar visita</p>
+                                        <p className="text-xs text-slate-500 mb-3">Lo que escribiste se enviará como nota de la visita.</p>
+                                        <input type="date" required value={visitDate} onChange={e => setVisitDate(e.target.value)} className="w-full text-sm font-medium ring-1 ring-slate-300 rounded-xl py-2.5 px-3 mb-3 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                                        <div className="flex gap-2">
+                                            <button type="button" onClick={() => setShowVisitPopover(false)} className="flex-1 py-2.5 text-xs font-bold text-slate-600 rounded-xl hover:bg-slate-100">Cancelar</button>
+                                            <button type="button" onClick={handleScheduleVisit} disabled={isSubmitting || !visitDate} className="flex-1 py-2.5 text-xs font-black text-white bg-purple-600 hover:bg-purple-700 rounded-xl disabled:opacity-40">Confirmar</button>
+                                        </div>
+                                    </div>
+                                </>
+                            )}
+                        </div>
+                    </div>
+
+                    {composerError && <p className="mt-2 text-xs font-semibold text-rose-600">{composerError}</p>}
+
+                    <input type="file" multiple ref={fileInputRef} onChange={onFilesPicked} className="hidden" accept=".pdf,.jpg,.jpeg,.png,.xlsx,.csv,.docx" />
+                </form>
+            )}
+
+            {/* Modales */}
+            {showApproveModal && (
+                <Sheet onClose={() => setShowApproveModal(false)}>
+                    <h3 className="text-xl font-black text-slate-900">Califica el servicio</h3>
+                    <div className="flex justify-center gap-2 my-6">
+                        {[1, 2, 3, 4, 5].map(star => (
+                            <button key={star} onClick={() => setRating(star)} className="focus:outline-none active:scale-90 transition">
+                                <Star className={`w-10 h-10 transition-colors ${rating >= star ? 'text-amber-400 fill-amber-400' : 'text-slate-200'}`} />
+                            </button>
+                        ))}
+                    </div>
+                    <textarea value={feedback} onChange={e => setFeedback(e.target.value)} placeholder="Comentario adicional (opcional)…" className="w-full p-3 ring-1 ring-slate-200 rounded-xl text-sm mb-3 focus:ring-2 focus:ring-indigo-500 outline-none" rows={3} />
+                    {resolutionError && <p className="text-xs font-semibold text-rose-600 mb-3">{resolutionError}</p>}
+                    <div className="flex gap-2">
+                        <button onClick={() => setShowApproveModal(false)} className="flex-1 py-3 text-slate-600 font-bold rounded-xl hover:bg-slate-100">Cancelar</button>
+                        <button disabled={isSubmitting || rating === 0} onClick={handleApprove} className="flex-1 py-3 bg-indigo-600 text-white font-black rounded-xl disabled:opacity-40">Guardar</button>
+                    </div>
+                </Sheet>
             )}
 
             {showRejectModal && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
-                    <div className="bg-white rounded-2xl w-full max-w-md p-6 relative shadow-2xl">
-                        <div className="flex items-center gap-3 mb-4 text-red-600">
-                            <XCircle className="w-6 h-6" />
-                            <h3 className="text-xl font-bold text-slate-900">Rechazar Resolución</h3>
-                        </div>
-                        <textarea value={rejectReason} onChange={e => setRejectReason(e.target.value)} placeholder="¿Por qué no se ha solucionado?..." className="w-full p-3 border rounded-lg text-sm mb-6 focus:ring-2 focus:ring-red-500 outline-none" rows={4} />
-                        <div className="flex gap-3 justify-end">
-                            <button onClick={() => setShowRejectModal(false)} className="px-5 py-2 text-gray-600 font-semibold">Cancelar</button>
-                            <button disabled={isSubmitting || !rejectReason.trim()} onClick={handleReject} className="px-5 py-2 bg-red-600 text-white font-bold rounded-lg disabled:opacity-50">Enviar Rechazo</button>
-                        </div>
+                <Sheet onClose={() => setShowRejectModal(false)}>
+                    <div className="flex items-center gap-3 mb-4">
+                        <XCircle className="w-6 h-6 text-rose-600" />
+                        <h3 className="text-xl font-black text-slate-900">Rechazar resolución</h3>
                     </div>
-                </div>
+                    <textarea value={rejectReason} onChange={e => setRejectReason(e.target.value)} placeholder="¿Por qué no se ha solucionado?…" className="w-full p-3 ring-1 ring-slate-200 rounded-xl text-sm mb-3 focus:ring-2 focus:ring-rose-500 outline-none" rows={4} />
+                    {resolutionError && <p className="text-xs font-semibold text-rose-600 mb-3">{resolutionError}</p>}
+                    <div className="flex gap-2">
+                        <button onClick={() => setShowRejectModal(false)} className="flex-1 py-3 text-slate-600 font-bold rounded-xl hover:bg-slate-100">Cancelar</button>
+                        <button disabled={isSubmitting || !rejectReason.trim()} onClick={handleReject} className="flex-1 py-3 bg-rose-600 text-white font-black rounded-xl disabled:opacity-40">Enviar rechazo</button>
+                    </div>
+                </Sheet>
             )}
 
-            {showSmartClose && (
-                <SmartCloseModal
-                    ticketId={ticket.id}
-                    onClose={() => setShowSmartClose(false)}
-                    packingList={materialesMochila}
-                />
-            )}
-
-            {showAnularModal && (
-                <AnularTicketModal
-                    ticketId={ticket.id}
-                    onClose={() => setShowAnularModal(false)}
-                />
-            )}
-
-            {showSolicitarModal && (
-                <SolicitarMaterialesModal
-                    ticketId={ticket.id}
-                    onClose={() => setShowSolicitarModal(false)}
-                />
-            )}
+            {showSolicitarModal && <SolicitarMaterialesModal ticketId={ticket.id} onClose={() => setShowSolicitarModal(false)} />}
         </div>
+    );
+}
+
+// ─── Piezas ──────────────────────────────────────────────────────────────
+
+function MenuItem({ icon: Icon, label, hint, onClick, tone = 'slate' }: { icon: any; label: string; hint?: string; onClick: () => void; tone?: 'slate' | 'indigo' | 'purple' }) {
+    const toneCls = tone === 'indigo' ? 'bg-indigo-50 text-indigo-600' : tone === 'purple' ? 'bg-purple-50 text-purple-600' : 'bg-slate-100 text-slate-600';
+    return (
+        <button type="button" onClick={onClick} className="w-full flex items-center gap-3 rounded-xl px-2.5 py-2 text-left hover:bg-slate-50 transition">
+            <span className={`h-9 w-9 rounded-xl flex items-center justify-center ${toneCls}`}><Icon className="w-4 h-4" /></span>
+            <span className="min-w-0">
+                <span className="block text-sm font-bold text-slate-800">{label}</span>
+                {hint && <span className="block text-[11px] text-slate-400">{hint}</span>}
+            </span>
+        </button>
+    );
+}
+
+function Sheet({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
+    return (
+        <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center sm:p-4">
+            <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" onClick={onClose} />
+            <div className="relative w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl">
+                <div className="mx-auto -mt-2 mb-4 h-1.5 w-10 rounded-full bg-slate-200 sm:hidden" />
+                {children}
+            </div>
+        </div>
+    );
+}
+
+const hace = (d: string) => {
+    const min = Math.max(0, Math.round((Date.now() - new Date(d).getTime()) / 60000));
+    if (min < 1) return 'recién';
+    if (min < 60) return `hace ${min} min`;
+    const h = Math.round(min / 60);
+    if (h < 24) return `hace ${h} h`;
+    return null;
+};
+
+function Hora({ d }: { d: string }) {
+    const rel = hace(d);
+    return (
+        <time dateTime={d} title={new Date(d).toLocaleString('es-CL')} className="text-[11px] text-slate-400 whitespace-nowrap">
+            {hora(d)}{rel ? ` · ${rel}` : ''}
+        </time>
+    );
+}
+
+// Ícono de la actividad del sistema según su texto
+const iconoActividad = (texto: string) => {
+    if (/asign/i.test(texto)) return UserPlus;
+    if (/prioridad/i.test(texto)) return Flag;
+    if (/cerrado|firmad/i.test(texto)) return CheckCircle2;
+    if (/liberado/i.test(texto)) return Undo2;
+    return RefreshCw;
+};
+
+function Nodo({ className = '', children }: { className?: string; children: React.ReactNode }) {
+    return (
+        <span className={`absolute left-0 top-0 h-9 w-9 rounded-full flex items-center justify-center ring-4 ring-white ${className}`}>
+            {children}
+        </span>
+    );
+}
+
+function FeedItem({ msg, ticket, isMe }: { msg: any; ticket: any; isMe: boolean }) {
+    // ── Actividad del sistema: fila compacta sobre la línea ──
+    if (msg.es_sistema && !msg.tipo_evento) {
+        const texto = stripHtml(msg.mensaje || '');
+        const Icon = iconoActividad(texto);
+        return (
+            <li className="relative pl-12 pb-3 min-h-[28px] flex items-center">
+                <span className="absolute left-[8px] top-[3px] h-[20px] w-[20px] rounded-full bg-white ring-1 ring-slate-300 text-slate-500 flex items-center justify-center">
+                    <Icon className="w-3 h-3" />
+                </span>
+                <p className="text-xs text-slate-500 leading-snug">
+                    {texto} <span className="text-slate-300">·</span> <Hora d={msg.creado_en} />
+                </p>
+            </li>
+        );
+    }
+
+    // ── Eventos especiales ──
+    if (msg.tipo_evento === 'anulacion') {
+        return (
+            <li className="relative pl-12 pb-4">
+                <Nodo className="bg-rose-500 text-white"><Ban className="w-4 h-4" /></Nodo>
+                <div className="rounded-2xl bg-rose-50 ring-1 ring-rose-200 px-4 py-3">
+                    <div className="flex items-center justify-between gap-2">
+                        <p className="text-sm font-bold text-rose-800">Ticket anulado por {msg.profiles?.full_name || 'Desconocido'}</p>
+                        <Hora d={msg.creado_en} />
+                    </div>
+                    <p className="text-sm text-slate-700 mt-1">{msg.mensaje}</p>
+                </div>
+            </li>
+        );
+    }
+
+    if (msg.tipo_evento === 'ticket_hijo') {
+        let info = { childId: '', childNum: '' };
+        try { info = JSON.parse(msg.mensaje); } catch { /* formato antiguo */ }
+        return (
+            <li className="relative pl-12 pb-4">
+                <Nodo className="bg-violet-100 text-violet-600"><Link2 className="w-4 h-4" /></Nodo>
+                <Link href={`/dashboard/ticket/${info.childId}`} className="flex items-center gap-3 rounded-2xl bg-white ring-1 ring-slate-200 px-4 py-3 hover:ring-violet-300 transition">
+                    <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-bold text-slate-800">Se creó el ticket adicional NC-{info.childNum}</span>
+                        <span className="block text-[11px] text-slate-400">{msg.profiles?.full_name || 'Sistema'} · <Hora d={msg.creado_en} /></span>
+                    </span>
+                    <span className="text-xs font-bold text-violet-600">Abrir →</span>
+                </Link>
+            </li>
+        );
+    }
+
+    if (msg.tipo_evento === 'visita_programada') {
+        const nota = (msg.mensaje || '').replace(/^Nota del agente:\s*/i, '');
+        return (
+            <li className="relative pl-12 pb-4">
+                <Nodo className="bg-purple-100 text-purple-600"><Calendar className="w-4 h-4" /></Nodo>
+                <div className="rounded-2xl bg-white ring-1 ring-purple-200 overflow-hidden">
+                    <div className="flex items-center justify-between gap-2 bg-purple-50 px-4 py-2.5">
+                        <p className="text-sm font-bold text-purple-800">
+                            Visita programada<span className="hidden sm:inline"> · </span><span className="block sm:inline font-semibold">{ticket.fecha_programada ? new Intl.DateTimeFormat('es-CL', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(ticket.fecha_programada)) : 'fecha pendiente'}</span>
+                        </p>
+                        <Hora d={msg.creado_en} />
+                    </div>
+                    {stripHtml(nota) && <div className="px-4 py-3 prose prose-sm max-w-none text-slate-700" dangerouslySetInnerHTML={{ __html: nota }} />}
+                    <p className="px-4 pb-2.5 text-[11px] text-slate-400">Por {msg.profiles?.full_name || 'Técnico'}</p>
+                </div>
+            </li>
+        );
+    }
+
+    if (/^TICKET PENDIENTE:/i.test(msg.mensaje || '')) {
+        const motivo = msg.mensaje.replace(/^TICKET PENDIENTE:\s*/i, '').trim();
+        return (
+            <li className="relative pl-12 pb-4">
+                <Nodo className="bg-orange-100 text-orange-600"><Clock className="w-4 h-4" /></Nodo>
+                <div className="rounded-2xl bg-orange-50 ring-1 ring-orange-200 px-4 py-3">
+                    <div className="flex items-center justify-between gap-2">
+                        <p className="text-sm font-bold text-orange-800">Ticket en pausa</p>
+                        <Hora d={msg.creado_en} />
+                    </div>
+                    <p className="text-sm text-slate-700 mt-1">{motivo}</p>
+                    <p className="text-[11px] text-orange-600/70 mt-1">Por {msg.profiles?.full_name || 'Técnico'}</p>
+                </div>
+            </li>
+        );
+    }
+
+    // ── Mensaje ──
+    const rol = (msg.profiles?.rol || '').toLowerCase();
+    const esTecnico = rol === 'tecnico';
+    const esStaff = ['tecnico', 'admin', 'coordinador', 'admin_bodega'].includes(rol);
+    const interno = !!msg.es_interno;
+
+    const avatarCls = interno
+        ? 'bg-amber-100 text-amber-700'
+        : isMe ? 'bg-indigo-600 text-white'
+            : esStaff ? 'bg-orange-100 text-orange-700'
+                : 'bg-sky-100 text-sky-700';
+    const cardCls = interno
+        ? 'bg-amber-50/70 ring-amber-200'
+        : isMe ? 'bg-indigo-50/60 ring-indigo-100' : 'bg-[#f4f6fb] ring-[#e3e8f3]';
+
+    return (
+        <li className="relative pl-12 pb-4">
+            <Nodo className={`text-sm font-black ${avatarCls}`}>
+                {interno ? <Lock className="w-4 h-4" /> : (msg.profiles?.full_name?.charAt(0).toUpperCase() || 'U')}
+            </Nodo>
+            <article className={`rounded-2xl ring-1 shadow-sm ${cardCls}`}>
+                <header className="flex items-center gap-x-2 gap-y-0.5 flex-wrap px-4 pt-3">
+                    <span className="text-sm font-bold text-slate-900">{msg.profiles?.full_name || 'Usuario'}</span>
+                    {isMe && <span className="rounded-md bg-indigo-50 text-indigo-700 px-1.5 py-px text-[10px] font-bold">Tú</span>}
+                    {!isMe && esTecnico && <span className="rounded-md bg-orange-50 text-orange-700 px-1.5 py-px text-[10px] font-bold">Técnico</span>}
+                    {!isMe && esStaff && !esTecnico && <span className="rounded-md bg-slate-100 text-slate-600 px-1.5 py-px text-[10px] font-bold">Systel</span>}
+                    {interno && (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 text-amber-800 px-1.5 py-px text-[10px] font-bold">
+                            <Lock className="w-2.5 h-2.5" /> Nota interna
+                        </span>
+                    )}
+                    <span className="basis-full sm:basis-auto sm:ml-auto"><Hora d={msg.creado_en} /></span>
+                </header>
+                <div className="px-4 pb-3 pt-1.5">
+                    <div
+                        className="prose prose-sm max-w-none text-slate-700 break-words [&_*]:max-w-full [&_p]:my-1 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 max-h-[420px] overflow-y-auto custom-scrollbar"
+                        dangerouslySetInnerHTML={{ __html: msg.mensaje }}
+                    />
+                    {msg.adjuntos?.length > 0 && <Adjuntos urls={msg.adjuntos} compact />}
+                </div>
+            </article>
+        </li>
     );
 }

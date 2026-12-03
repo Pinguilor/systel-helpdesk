@@ -1,7 +1,7 @@
 import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { redirect } from 'next/navigation';
-import TicketTimeline from './components/TicketTimeline';
-import TicketSidebar from './components/TicketSidebar';
+import TicketWorkspace from './components/TicketWorkspace';
 import { ArrowLeft } from 'lucide-react';
 import Link from 'next/link';
 
@@ -24,7 +24,7 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
     const userClienteId = (profile as any)?.cliente_id ?? null;
     const isAgent = userRole.toUpperCase() === 'TECNICO';
     const isAdmin = userRole.toUpperCase() === 'ADMIN' || userRole.toUpperCase() === 'COORDINADOR';
-    const isSystemelStaff = ['admin', 'tecnico', 'coordinador', 'admin_bodega'].includes(userRole);
+    const isSystemelStaff = ['admin', 'tecnico', 'coordinador', 'admin_bodega'].includes(userRole.toLowerCase());
 
     // Fetch the Ticket
     // We get the ticket itself, the requester's profile, and all messages with their respective sender profiles
@@ -171,6 +171,45 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
         packingList = Object.values(map).sort((a, b) => a.modelo.localeCompare(b.modelo));
     }
 
+    // Solicitudes de materiales y devoluciones de este ticket — apartado propio
+    // "Solicitudes" (solo personal Systel). Se lee con service-role porque las
+    // políticas RLS de estas tablas no cubren a todos los roles de staff; el
+    // acceso al ticket ya fue validado arriba.
+    let solicitudesTicket: any[] = [];
+    let devolucionesTicket: any[] = [];
+    if (isSystemelStaff) {
+        const admin = createAdminClient();
+        const [solRes, devRes] = await Promise.all([
+            admin
+                .from('solicitudes_materiales')
+                .select(`
+                    id, estado, creado_en, gestionado_en, motivo_rechazo, url_firma,
+                    tecnico:tecnico_id ( full_name ),
+                    bodeguero:bodeguero_id ( full_name ),
+                    solicitud_items (
+                        id, cantidad,
+                        inventario:inventario_id ( modelo, familia, es_serializado, numero_serie )
+                    )
+                `)
+                .eq('ticket_id', ticketId)
+                .order('creado_en', { ascending: false }),
+            admin
+                .from('solicitudes_devoluciones')
+                .select(`
+                    id, estado, creado_en, gestionado_en, motivo, motivo_rechazo, cantidad, url_firma,
+                    tecnico:tecnico_id ( full_name ),
+                    bodeguero:bodeguero_id ( full_name ),
+                    inventario:inventario_id ( modelo, familia, es_serializado, numero_serie )
+                `)
+                .eq('ticket_id', ticketId)
+                .order('creado_en', { ascending: false }),
+        ]);
+        if (solRes.error) console.error('ERROR AL OBTENER SOLICITUDES DEL TICKET:', solRes.error);
+        if (devRes.error) console.error('ERROR AL OBTENER DEVOLUCIONES DEL TICKET:', devRes.error);
+        solicitudesTicket = solRes.data ?? [];
+        devolucionesTicket = devRes.data ?? [];
+    }
+
     // Materiales REALES apartados en la mochila del técnico para ESTE ticket
     // (filas de inventario en estado 'En proceso'). SmartCloseModal necesita el
     // id real de cada fila para poder moverlas al local al cerrar; el packingList
@@ -229,46 +268,26 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
     const inventarioTicket = inventarioTicketRaw || [];
 
     return (
-        <div className="py-6 w-full">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-
-                {/* Main Two-Column Layout */}
-                <div className="flex flex-col lg:flex-row gap-6 lg:gap-8 lg:items-start">
-
-                    {/* Left Column: Timeline & Chat */}
-                    <div className="flex-1 min-w-0">
-                        <TicketTimeline
-                            ticket={ticket}
-                            parentTicket={parentTicket}
-                            messages={sortedMessages}
-                            currentUserId={user.id}
-                            isAgent={isAgent}
-                            isAdmin={isAdmin}
-                            packingList={packingList}
-                            materialesMochila={materialesMochila}
-                            inventarioTicket={inventarioTicket}
-                            ayudantesNombres={ayudantesInfo.map(a => a.full_name)}
-                        />
-                    </div>
-
-                    {/* Right Column: Properties Sidebar */}
-                    <div className="w-full lg:w-80 shrink-0 lg:sticky lg:top-6">
-                        <TicketSidebar
-                            ticket={ticket}
-                            isAgent={isAgent}
-                            isAdmin={isAdmin}
-                            userRole={userRole}
-                            currentUserId={user.id}
-                            agents={agents}
-                            ayudantesInfo={ayudantesInfo}
-                            inventarioCentral={inventarioCentral}
-                            packingList={packingList}
-                            inventarioTicket={inventarioTicket}
-                            childTickets={childTickets}
-                        />
-                    </div>
-
-                </div>
+        <div className="py-4 sm:py-6 w-full">
+            <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
+                <TicketWorkspace
+                    ticket={ticket}
+                    parentTicket={parentTicket}
+                    messages={sortedMessages}
+                    currentUserId={user.id}
+                    isAgent={isAgent}
+                    isAdmin={isAdmin}
+                    userRole={userRole}
+                    isStaff={isSystemelStaff}
+                    agents={agents}
+                    ayudantesInfo={ayudantesInfo}
+                    inventarioCentral={inventarioCentral}
+                    packingList={packingList}
+                    inventarioTicket={inventarioTicket}
+                    childTickets={childTickets}
+                    solicitudes={solicitudesTicket}
+                    devoluciones={devolucionesTicket}
+                />
             </div>
         </div>
     );

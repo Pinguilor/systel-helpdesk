@@ -659,7 +659,8 @@ export async function assignMaterialAction(ticketId: string, inventarioId: strin
         sender_id: user.id,
         mensaje: msgHtml,
         es_sistema: false,
-        es_interno: true
+        es_interno: true,
+        tipo_evento: 'material_reservado',
     });
 
     revalidatePath(`/dashboard/ticket/${ticketId}`);
@@ -787,6 +788,7 @@ export async function assignMaterialsBatchAction(
         mensaje:    msgHtml,
         es_sistema: false,
         es_interno: true,
+        tipo_evento: 'material_reservado',
     });
 
     revalidatePath(`/dashboard/ticket/${ticketId}`);
@@ -1925,6 +1927,7 @@ export async function asignarViaticoAction(
         mensaje: `Viático de $${monto} asignado. Comentario: ${comentario}`,
         es_sistema: true,
         es_interno: true,
+        tipo_evento: 'viatico',
     });
 
     revalidatePath(`/dashboard/ticket/${ticketId}`);
