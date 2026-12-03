@@ -239,10 +239,13 @@ function BodegaSelector({
 
 // ── MODAL: Aprobar solicitud de Entrega — Despacho Multibodega ────────────────
 // ── Dropdown personalizado de bodegas (reemplaza <select> nativo) ────────────
-function BodegaDropdown({ value, onChange, bodegas, disabled }: {
+function BodegaDropdown({ value, onChange, bodegas, stockPorBodega, cantidad, disabled }: {
     value: string;
     onChange: (id: string) => void;
     bodegas: Bodega[];
+    /** Stock del ítem por bodega (bodegaId → unidades). Si no viene, no se muestra stock. */
+    stockPorBodega?: Record<string, number>;
+    cantidad: number;
     disabled?: boolean;
 }) {
     const [open, setOpen] = useState(false);
@@ -258,9 +261,18 @@ function BodegaDropdown({ value, onChange, bodegas, disabled }: {
     }, [open]);
 
     const selected = bodegas.find(b => b.id === value);
+    const stockDe = (id: string) => stockPorBodega?.[id] ?? 0;
+
+    // Bodegas con stock primero (más stock arriba), luego el resto por nombre
+    const ordenadas = stockPorBodega
+        ? [...bodegas].sort((a, b) => stockDe(b.id) - stockDe(a.id) || a.nombre.localeCompare(b.nombre))
+        : bodegas;
+    const otrasConStock = stockPorBodega
+        ? bodegas.filter(b => b.id !== value && stockDe(b.id) > 0).length
+        : null;
 
     return (
-        <div ref={ref} className="relative flex-1">
+        <div ref={ref} className="flex-1 min-w-0">
             <button
                 type="button"
                 onClick={() => { if (!disabled) setOpen(o => !o); }}
@@ -270,18 +282,42 @@ function BodegaDropdown({ value, onChange, bodegas, disabled }: {
                 <span className="truncate">{selected?.nombre ?? 'Seleccionar bodega…'}</span>
                 <ChevronRight className={`w-3 h-3 text-slate-400 shrink-0 transition-transform ${open ? 'rotate-90' : ''}`} />
             </button>
+            {/* Lista en el flujo normal (no absoluta): así no la recorta el contenedor con overflow-hidden */}
             {open && (
-                <div className="absolute z-50 top-full left-0 right-0 mt-1 bg-white border border-slate-200 rounded-lg shadow-lg overflow-hidden">
-                    {bodegas.map(b => (
-                        <button
-                            key={b.id}
-                            type="button"
-                            onClick={() => { onChange(b.id); setOpen(false); }}
-                            className={`w-full text-left text-[10px] font-bold px-3 py-2 hover:bg-indigo-50 transition-colors ${b.id === value ? 'text-indigo-700 bg-indigo-50/60' : 'text-slate-700'}`}
-                        >
-                            {b.nombre}
-                        </button>
-                    ))}
+                <div className="mt-1 bg-white border border-slate-200 rounded-lg shadow-sm overflow-hidden max-h-56 overflow-y-auto">
+                    {bodegas.length === 0 ? (
+                        <p className="px-3 py-2 text-[10px] font-semibold text-slate-400">No hay bodegas internas activas.</p>
+                    ) : ordenadas.map(b => {
+                        const stock = stockDe(b.id);
+                        const alcanza = stock >= cantidad;
+                        return (
+                            <button
+                                key={b.id}
+                                type="button"
+                                onClick={() => { onChange(b.id); setOpen(false); }}
+                                className={`w-full text-left text-[10px] font-bold px-3 py-2 flex items-center justify-between gap-2 hover:bg-indigo-50 transition-colors ${b.id === value ? 'text-indigo-700 bg-indigo-50/60' : stockPorBodega && stock === 0 ? 'text-slate-400' : 'text-slate-700'}`}
+                            >
+                                <span className="truncate flex items-center gap-1">
+                                    {b.id === value && <Check className="w-3 h-3 shrink-0" />}
+                                    {b.nombre}
+                                </span>
+                                {stockPorBodega && (
+                                    stock === 0 ? (
+                                        <span className="shrink-0 text-[9px] font-bold text-slate-400">sin stock</span>
+                                    ) : (
+                                        <span className={`shrink-0 text-[9px] font-black px-1.5 py-0.5 rounded border ${alcanza ? 'text-emerald-600 bg-emerald-50 border-emerald-200' : 'text-amber-600 bg-amber-50 border-amber-200'}`}>
+                                            {stock} disp.
+                                        </span>
+                                    )
+                                )}
+                            </button>
+                        );
+                    })}
+                    {otrasConStock === 0 && bodegas.length > 0 && (
+                        <p className="px-3 py-2 text-[10px] font-semibold text-slate-500 bg-slate-50 border-t border-slate-100">
+                            Ninguna otra bodega tiene stock de este ítem.
+                        </p>
+                    )}
                 </div>
             )}
         </div>
@@ -424,6 +460,8 @@ function ModalAprobar({
         () => new Set(solicitud.solicitud_items.map(i => i.id))
     );
     const [stockPorItem, setStockPorItem] = useState<Record<string, StockCheckResult>>({});
+    // Stock de cada ítem en cada bodega (itemId → bodegaId → unidades), para el selector
+    const [stockBodegasPorItem, setStockBodegasPorItem] = useState<Record<string, Record<string, number>>>({});
     const [isAutoAsignando, setIsAutoAsignando] = useState(true);
     const [checkingItems, setCheckingItems] = useState<Set<string>>(new Set());
     const [comentario, setComentario] = useState('');
@@ -453,7 +491,9 @@ function ModalAprobar({
             if (res.data) {
                 const bodegas: Record<string, string> = {};
                 const stock: Record<string, StockCheckResult> = {};
+                const porBodega: Record<string, Record<string, number>> = {};
                 for (const r of res.data) {
+                    porBodega[r.solicitudItemId] = r.stockPorBodega ?? {};
                     bodegas[r.solicitudItemId] = r.bodegaId;
                     stock[r.solicitudItemId] = {
                         solicitudItemId: r.solicitudItemId,
@@ -463,6 +503,7 @@ function ModalAprobar({
                 }
                 setItemBodegas(bodegas);
                 setStockPorItem(stock);
+                setStockBodegasPorItem(porBodega);
             }
             setIsAutoAsignando(false);
         }
@@ -717,8 +758,8 @@ function ModalAprobar({
                                         {/* Fila inferior: selector de bodega + seriales JIT */}
                                         {checked && (
                                             <div className="mt-2 ml-7">
-                                                <div className="flex items-center gap-2">
-                                                    <Warehouse className="w-3 h-3 text-slate-400 shrink-0" />
+                                                <div className="flex items-start gap-2">
+                                                    <Warehouse className="w-3 h-3 text-slate-400 shrink-0 mt-1" />
                                                     {isBodegaFija ? (
                                                         /* Serializado y fijo: bodega fija, no editable */
                                                         <span className="text-[10px] font-bold text-slate-500 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-md">
@@ -731,6 +772,8 @@ function ModalAprobar({
                                                             value={bodegaAsignada}
                                                             onChange={id => handleItemBodegaChange(item.id, id)}
                                                             bodegas={bodegasCentrales}
+                                                            stockPorBodega={stockBodegasPorItem[item.id]}
+                                                            cantidad={item.cantidad}
                                                             disabled={isAutoAsignando}
                                                         />
                                                     )}

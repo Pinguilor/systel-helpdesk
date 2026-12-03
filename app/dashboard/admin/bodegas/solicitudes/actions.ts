@@ -398,6 +398,8 @@ export interface AutoAsignacionResult {
     bodegaNombre: string;
     disponible: number;
     suficiente: boolean;
+    /** Stock disponible del ítem en cada bodega interna (bodegaId → unidades). */
+    stockPorBodega: Record<string, number>;
 }
 
 export async function getAutoAsignacionBodegasAction(
@@ -454,6 +456,7 @@ export async function getAutoAsignacionBodegasAction(
                     bodegaNombre: bodegasMap.get(bodegaId) || 'Desconocida',
                     disponible: 1,
                     suficiente: true,
+                    stockPorBodega: { [bodegaId]: 1 },
                 };
             }
 
@@ -486,6 +489,7 @@ export async function getAutoAsignacionBodegasAction(
                 bodegaNombre: bodegasMap.get(bestId) || 'Desconocida',
                 disponible: bestStock,
                 suficiente: bestStock >= item.cantidad,
+                stockPorBodega: stockByBodega,
             };
         });
 
