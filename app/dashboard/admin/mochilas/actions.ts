@@ -1,6 +1,7 @@
 'use server';
 
 import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { revalidatePath } from 'next/cache';
 
 const RUTA = '/dashboard/admin/mochilas';
@@ -28,7 +29,9 @@ export async function inicializarMochilaAction(tecnicoId: string, tecnicoName: s
         const guard = await assertSupervisor();
         if (guard.error) return { error: guard.error };
 
-        const supabase = await createClient();
+        // La tabla bodegas tiene RLS sin política INSERT para la sesión del
+        // usuario: tras validar el rol, se usa el cliente service_role.
+        const supabase = createAdminClient();
 
         // Verificar que no tenga mochila ya
         const { data: existing } = await supabase

@@ -1,6 +1,7 @@
 'use server';
 
 import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
 
 export async function createMochilaAction(tecnicoId: string, tecnicoName: string) {
     const supabase = await createClient();
@@ -12,12 +13,16 @@ export async function createMochilaAction(tecnicoId: string, tecnicoName: string
     const isAllowed = ['ADMIN', 'COORDINADOR'].includes(profile?.rol?.toUpperCase() || '');
     if (!isAllowed) return { error: 'Solo administradores pueden crear mochilas virtuales.' };
 
+    // RLS de bodegas no permite INSERT con la sesión del usuario: tras validar
+    // el rol, se usa el cliente service_role.
+    const db = createAdminClient();
+
     // Verificar que el técnico no tenga ya una mochila
-    const { data: existing } = await supabase.from('bodegas').select('id').eq('tecnico_id', tecnicoId).eq('tipo', 'MOCHILA').maybeSingle();
+    const { data: existing } = await db.from('bodegas').select('id').eq('tecnico_id', tecnicoId).eq('tipo', 'MOCHILA').maybeSingle();
     if (existing) return { error: 'Este técnico ya tiene una mochila asignada.' };
 
     // Crear la mochila
-    const { error: insertError } = await supabase.from('bodegas').insert({
+    const { error: insertError } = await db.from('bodegas').insert({
         nombre: `Mochila - ${tecnicoName}`,
         tipo: 'MOCHILA',
         tecnico_id: tecnicoId
