@@ -973,7 +973,7 @@ export async function closeTicketWithActaAction(
                 .from('tickets')
                 .select(`
                     numero_ticket, titulo, receptor_nombre, latitud_cierre, longitud_cierre,
-                    restaurantes ( razon_social, nombre_restaurante ),
+                    restaurantes ( razon_social, nombre_restaurante, correo ),
                     catalogo_servicios:ticket_tipos_servicio ( nombre )
                 `)
                 .eq('id', ticketId)
@@ -1061,19 +1061,36 @@ export async function closeTicketWithActaAction(
             const localName     = restaurante?.nombre_restaurante ?? undefined;
             const restauranteCC = restaurante?.correo ?? undefined;
 
-            if (creadorEmail) {
-                sendTicketResolvedEmail(
-                    ticketId,
-                    emailTicket.numero_ticket,
-                    emailTicket.titulo,
-                    creadorEmail,
-                    pdfBuffer,
-                    clientName,
-                    localName,
-                    restauranteCC,
-                ).catch(err => console.error('Fallo disparando email de resolución:', err));
+            // Destinatario principal: el creador. El local va en copia (CC).
+            // Si el creador no tiene email, el local pasa a ser el destinatario
+            // principal para que el acta igual le llegue.
+            const destinatario = creadorEmail ?? restauranteCC;
+            const copia        = creadorEmail && restauranteCC && restauranteCC !== creadorEmail ? restauranteCC : undefined;
+
+            if (!restauranteCC) {
+                console.warn(`[closeTicketWithActaAction] El restaurante del ticket ${ticketId} no tiene correo — solo se notifica al creador.`);
+            }
+
+            if (destinatario) {
+                // Se espera (await) el envío: en Vercel la función puede terminar
+                // antes de que un envío "suelto" alcance a salir.
+                try {
+                    const res = await sendTicketResolvedEmail(
+                        ticketId,
+                        emailTicket.numero_ticket,
+                        emailTicket.titulo,
+                        destinatario,
+                        pdfBuffer,
+                        clientName,
+                        localName,
+                        copia,
+                    );
+                    if (!res.success) console.error('Fallo enviando email de resolución:', res.error);
+                } catch (err) {
+                    console.error('Fallo disparando email de resolución:', err);
+                }
             } else {
-                console.warn(`[closeTicketWithActaAction] Sin email para el creador del ticket ${ticketId} — correo de cierre omitido.`);
+                console.warn(`[closeTicketWithActaAction] Sin email de creador ni de restaurante para el ticket ${ticketId} — correo de cierre omitido.`);
             }
         }
 
