@@ -304,7 +304,7 @@ export function AdvancedExportPanel({ onClose }: Props) {
         setSuccess(false);
 
         try {
-            const result = await exportTicketsMaestroAction(filtros);
+            const result = await exportTicketsMaestroAction(filtros, columnas);
 
             if ('error' in result) {
                 setError(result.error);

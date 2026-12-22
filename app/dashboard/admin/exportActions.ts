@@ -18,6 +18,30 @@ function stripHtml(html: string): string {
         .trim();
 }
 
+const PAGE_SIZE = 500;  // filas por página (PostgREST corta en 1000 por defecto)
+const ID_CHUNK  = 150;  // IDs por consulta .in() para no exceder el largo de la URL
+
+function chunk<T>(arr: T[], size: number): T[][] {
+    const out: T[][] = [];
+    for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
+    return out;
+}
+
+/** Recorre todas las páginas de una consulta hasta que vuelva una página incompleta. */
+async function fetchAllPages<T>(
+    run: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>,
+): Promise<{ data: T[] } | { error: string }> {
+    const all: T[] = [];
+    for (let from = 0; ; from += PAGE_SIZE) {
+        const { data, error } = await run(from, from + PAGE_SIZE - 1);
+        if (error) return { error: error.message };
+        const rows = (data ?? []) as T[];
+        all.push(...rows);
+        if (rows.length < PAGE_SIZE) break;
+    }
+    return { data: all };
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Tipos públicos
 // ─────────────────────────────────────────────────────────────────────────────
@@ -116,7 +140,8 @@ export async function exportTicketsMaestroAction(
     filtros: ExportFiltros = {
         fechaDesde: '', fechaHasta: '', clienteId: '',
         usuarioId: '', estado: '', prioridad: '',
-    }
+    },
+    columnas?: Partial<ColumnasVisibles>,
 ): Promise<{ data: TicketMaestroRow[] } | { error: string }> {
     const supabase = await createClient();
 
@@ -134,85 +159,140 @@ export async function exportTicketsMaestroAction(
         return { error: 'Sin permisos para exportar el reporte maestro.' };
     }
 
-    // ── 1. Query base con todos los JOINs ────────────────────────────────────
-    let query = supabase
-        .from('tickets')
-        .select(`
-            id,
-            numero_ticket,
-            titulo,
-            descripcion,
-            notas_cierre,
-            estado,
-            prioridad,
-            fecha_creacion,
-            fecha_resolucion,
-            profiles:creado_por(full_name),
-            agente:agente_asignado_id(full_name),
-            restaurantes(nombre_restaurante),
-            clientes(nombre_fantasia),
-            tipo_servicio:ticket_tipos_servicio(nombre),
-            categoria:ticket_categorias(nombre),
-            subcategoria:ticket_subcategorias(nombre),
-            accion:ticket_acciones(nombre),
-            ticket_messages(
+    // ── 1. Tickets, paginados ─────────────────────────────────────────────────
+    // Antes se traía todo en una sola consulta con ticket_messages embebido: con
+    // muchos tickets superaba el statement_timeout de Supabase (y PostgREST además
+    // cortaba en 1000 filas sin avisar). Ahora se pide por páginas y los
+    // mensajes/materiales van en consultas separadas por lotes de IDs.
+    const buildTicketsQuery = () => {
+        let query = supabase
+            .from('tickets')
+            .select(`
                 id,
-                mensaje,
-                es_sistema,
-                es_interno,
-                creado_en
-            )
-        `)
-        .order('fecha_creacion', { ascending: false });
+                numero_ticket,
+                titulo,
+                descripcion,
+                notas_cierre,
+                estado,
+                prioridad,
+                fecha_creacion,
+                fecha_resolucion,
+                profiles:creado_por(full_name),
+                agente:agente_asignado_id(full_name),
+                restaurantes(nombre_restaurante),
+                clientes(nombre_fantasia),
+                tipo_servicio:ticket_tipos_servicio(nombre),
+                categoria:ticket_categorias(nombre),
+                subcategoria:ticket_subcategorias(nombre),
+                accion:ticket_acciones(nombre)
+            `)
+            .order('fecha_creacion', { ascending: false })
+            .order('id', { ascending: true });
 
-    // ── 2. Aplicar filtros dinámicamente ──────────────────────────────────────
-    // Los tickets adicionales/derivados pueden tener fecha_creacion = NULL (bug pre-fix).
-    // Los incluimos siempre en el OR para que no queden excluidos por el filtro de fechas.
-    // Una vez ejecutado el backfill en Supabase, todos tendrán fecha_creacion seteada y
-    // este fallback ya no afecta el resultado.
-    const _desde = filtros.fechaDesde;
-    const _hasta = filtros.fechaHasta ? `${filtros.fechaHasta}T23:59:59.999Z` : '';
-    if (_desde || _hasta) {
-        const parts: string[] = [];
-        if (_desde && _hasta) parts.push(`and(fecha_creacion.gte.${_desde},fecha_creacion.lte.${_hasta})`);
-        else if (_desde)      parts.push(`fecha_creacion.gte.${_desde}`);
-        else                  parts.push(`fecha_creacion.lte.${_hasta}`);
-        parts.push('fecha_creacion.is.null');
-        query = (query as any).or(parts.join(','));
+        // ── 2. Aplicar filtros dinámicamente ──────────────────────────────────
+        // Los tickets adicionales/derivados pueden tener fecha_creacion = NULL (bug pre-fix).
+        // Los incluimos siempre en el OR para que no queden excluidos por el filtro de fechas.
+        const _desde = filtros.fechaDesde;
+        const _hasta = filtros.fechaHasta ? `${filtros.fechaHasta}T23:59:59.999Z` : '';
+        if (_desde || _hasta) {
+            const parts: string[] = [];
+            if (_desde && _hasta) parts.push(`and(fecha_creacion.gte.${_desde},fecha_creacion.lte.${_hasta})`);
+            else if (_desde)      parts.push(`fecha_creacion.gte.${_desde}`);
+            else                  parts.push(`fecha_creacion.lte.${_hasta}`);
+            parts.push('fecha_creacion.is.null');
+            query = (query as any).or(parts.join(','));
+        }
+        if (filtros.clienteId)   query = (query as any).eq('cliente_id', filtros.clienteId);
+        if (filtros.usuarioId)   query = query.eq('creado_por', filtros.usuarioId);
+        if (filtros.estado)      query = query.eq('estado', filtros.estado);
+        if (filtros.prioridad)   query = query.eq('prioridad', filtros.prioridad);
+        return query;
+    };
+
+    const ticketsRes = await fetchAllPages<any>((from, to) => buildTicketsQuery().range(from, to));
+    if ('error' in ticketsRes) {
+        return { error: `Error obteniendo tickets: ${ticketsRes.error}` };
     }
-    if (filtros.clienteId)   query = (query as any).eq('cliente_id', filtros.clienteId);
-    if (filtros.usuarioId)   query = query.eq('creado_por', filtros.usuarioId);
-    if (filtros.estado)      query = query.eq('estado', filtros.estado);
-    if (filtros.prioridad)   query = query.eq('prioridad', filtros.prioridad);
+    const tickets = ticketsRes.data;
 
-    const { data: tickets, error: ticketsError } = await query;
+    const idChunks = chunk(tickets.map(t => t.id as string), ID_CHUNK);
 
-    if (ticketsError || !tickets) {
-        return { error: `Error obteniendo tickets: ${ticketsError?.message ?? 'Sin datos'}` };
+    const necesitaViaticos    = columnas?.viaticos    ?? true;
+    const necesitaComentarios = columnas?.comentarios ?? true;
+    const necesitaMateriales  = columnas?.materiales  ?? true;
+
+    // ── 3a. Viáticos: solo mensajes de sistema internos con texto de viático ──
+    const viaticosByTicket: Record<string, string[]> = {};
+    if (necesitaViaticos) {
+        for (const ids of idChunks) {
+            const res = await fetchAllPages<{ ticket_id: string; mensaje: string | null }>((from, to) =>
+                supabase
+                    .from('ticket_messages')
+                    .select('ticket_id, mensaje')
+                    .in('ticket_id', ids)
+                    .eq('es_sistema', true)
+                    .eq('es_interno', true)
+                    .like('mensaje', '%Viático de %')
+                    .order('id', { ascending: true })
+                    .range(from, to)
+            );
+            if ('error' in res) return { error: `Error obteniendo viáticos: ${res.error}` };
+            for (const m of res.data) {
+                (viaticosByTicket[m.ticket_id] ??= []).push(m.mensaje ?? '');
+            }
+        }
     }
 
-    // ── 3. Materiales insumidos (estado Operativo + ticket_id vinculado) ────────
-    // Fuente: inventario con estado='Operativo' y ticket_id vinculado.
+    // ── 3b. Último comentario público por ticket ──────────────────────────────
+    const ultimoComentarioByTicket: Record<string, { mensaje: string; creado_en: string }> = {};
+    if (necesitaComentarios) {
+        for (const ids of idChunks) {
+            const res = await fetchAllPages<{ ticket_id: string; mensaje: string | null; creado_en: string }>((from, to) =>
+                supabase
+                    .from('ticket_messages')
+                    .select('ticket_id, mensaje, creado_en')
+                    .in('ticket_id', ids)
+                    .eq('es_sistema', false)
+                    .eq('es_interno', false)
+                    .not('mensaje', 'is', null)
+                    .order('id', { ascending: true })
+                    .range(from, to)
+            );
+            if ('error' in res) return { error: `Error obteniendo comentarios: ${res.error}` };
+            for (const m of res.data) {
+                if (!m.mensaje) continue;
+                const prev = ultimoComentarioByTicket[m.ticket_id];
+                if (!prev || new Date(m.creado_en).getTime() > new Date(prev.creado_en).getTime()) {
+                    ultimoComentarioByTicket[m.ticket_id] = { mensaje: m.mensaje, creado_en: m.creado_en };
+                }
+            }
+        }
+    }
+
+    // ── 3c. Materiales insumidos (estado Operativo + ticket_id vinculado) ─────
     // Equivale exactamente a lo que aparece en el PDF del Acta de Cierre.
     // No usa movimientos_inventario para evitar contar material pedido pero devuelto.
-    const ticketIds = tickets.map(t => t.id);
-
-    const { data: insumidos } = ticketIds.length > 0
-        ? await supabase
-            .from('inventario')
-            .select('ticket_id, modelo, cantidad, es_serializado')
-            .in('ticket_id', ticketIds)
-            .eq('estado', 'Operativo')
-        : { data: [] };
-
     const movimientosByTicket: Record<string, string[]> = {};
-    for (const item of insumidos ?? []) {
-        if (!item.ticket_id) continue;
-        const label = item.es_serializado
-            ? `1x ${item.modelo}`
-            : `${item.cantidad}x ${item.modelo}`;
-        if (!movimientosByTicket[item.ticket_id]) movimientosByTicket[item.ticket_id] = [];
-        movimientosByTicket[item.ticket_id].push(label);
+    if (necesitaMateriales) {
+        for (const ids of idChunks) {
+            const res = await fetchAllPages<{ ticket_id: string | null; modelo: string; cantidad: number; es_serializado: boolean }>((from, to) =>
+                supabase
+                    .from('inventario')
+                    .select('ticket_id, modelo, cantidad, es_serializado')
+                    .in('ticket_id', ids)
+                    .eq('estado', 'Operativo')
+                    .order('id', { ascending: true })
+                    .range(from, to)
+            );
+            if ('error' in res) return { error: `Error obteniendo materiales: ${res.error}` };
+            for (const item of res.data) {
+                if (!item.ticket_id) continue;
+                const label = item.es_serializado
+                    ? `1x ${item.modelo}`
+                    : `${item.cantidad}x ${item.modelo}`;
+                (movimientosByTicket[item.ticket_id] ??= []).push(label);
+            }
+        }
     }
 
     // ── 4. Mapear a filas planas ───────────────────────────────────────────────
@@ -220,15 +300,10 @@ export async function exportTicketsMaestroAction(
         const materialesArr = movimientosByTicket[ticket.id];
         const materiales = materialesArr?.length ? materialesArr.join(', ') : 'Sin materiales';
 
-        const msgs = (ticket.ticket_messages as any[]) ?? [];
-
-        const viaticoMsgs = msgs.filter(
-            m => m.es_sistema && m.es_interno && VIATICO_REGEX.test(m.mensaje ?? '')
-        );
         let totalViaticos = 0;
         const viaticoItems: string[] = [];
-        for (const msg of viaticoMsgs) {
-            const match = VIATICO_REGEX.exec(msg.mensaje ?? '');
+        for (const mensaje of viaticosByTicket[ticket.id] ?? []) {
+            const match = VIATICO_REGEX.exec(mensaje);
             if (match) {
                 const monto = parseInt(match[1], 10);
                 totalViaticos += monto;
@@ -237,12 +312,7 @@ export async function exportTicketsMaestroAction(
             }
         }
 
-        const comentariosPublicos = msgs
-            .filter(m => !m.es_sistema && !m.es_interno && m.mensaje)
-            .sort((a: any, b: any) =>
-                new Date(b.creado_en).getTime() - new Date(a.creado_en).getTime()
-            );
-        const rawComentario = comentariosPublicos[0]?.mensaje ?? '';
+        const rawComentario = ultimoComentarioByTicket[ticket.id]?.mensaje ?? '';
         const ultimoComentario = rawComentario
             ? stripHtml(rawComentario).slice(0, 300) || 'Sin comentarios'
             : 'Sin comentarios';
