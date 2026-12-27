@@ -1486,3 +1486,55 @@ export async function rechazarLoteDevolucionAction(
         return { error: e.message || 'Error interno al rechazar el lote.' };
     }
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Snapshot ultra-liviano de IDs pendientes (respaldo en vivo junto a Realtime)
+// Solo devuelve UUIDs de filas pendientes (~unos pocos bytes). Permite detectar
+// nuevas solicitudes y disparar el sonido amistoso aunque Realtime no esté
+// habilitado aún en alguna tabla o se pierda un evento por red.
+// ─────────────────────────────────────────────────────────────────────────────
+export interface PendientesSnapshot {
+    entregas: string[];
+    devoluciones: string[];
+    custodia: string[];
+    lotes: string[];
+}
+
+export async function checkPendientesSnapshotAction(): Promise<{
+    data: PendientesSnapshot | null;
+    error?: string;
+}> {
+    try {
+        const supabase = await createClient();
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user) return { data: null, error: 'No autorizado.' };
+
+        const { data: profile } = await supabase
+            .from('profiles').select('rol').eq('id', user.id).maybeSingle();
+
+        const rol = profile?.rol?.toUpperCase() || '';
+        if (!['ADMIN_BODEGA', 'ADMIN', 'COORDINADOR'].includes(rol)) {
+            return { data: null, error: 'Permisos insuficientes.' };
+        }
+
+        const db = getAdminSupabase();
+
+        const [entregasRes, devolucionesRes, custodiaRes, lotesRes] = await Promise.all([
+            db.from('solicitudes_materiales').select('id').eq('estado', 'pendiente'),
+            db.from('solicitudes_devoluciones').select('id').eq('estado', 'pendiente'),
+            db.from('proyecto_material_custodia').select('id').eq('estado', 'En_Transito_Devolucion').is('lote_id', null),
+            db.from('proyecto_devolucion_lotes').select('id').eq('estado', 'pendiente').eq('accion', 'En_Transito_Devolucion'),
+        ]);
+
+        return {
+            data: {
+                entregas:     (entregasRes.data     ?? []).map((r: any) => r.id as string),
+                devoluciones: (devolucionesRes.data ?? []).map((r: any) => r.id as string),
+                custodia:     (custodiaRes.data     ?? []).map((r: any) => r.id as string),
+                lotes:        (lotesRes.data        ?? []).map((r: any) => r.id as string),
+            },
+        };
+    } catch (e: any) {
+        return { data: null, error: e.message };
+    }
+}

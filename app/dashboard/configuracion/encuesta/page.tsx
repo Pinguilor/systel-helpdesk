@@ -8,7 +8,7 @@ const ENCUESTA_ID = 'encuesta_1100_tickets_030826';
 import { ModuloRespuestasEncuestas }                from './ModuloRespuestasEncuestas';
 
 export const metadata = {
-    title: 'Encuesta 1.100 Tickets — Systel Loop',
+    title: 'Encuesta 1.100 Tickets — Systel',
 };
 
 export const dynamic = 'force-dynamic';

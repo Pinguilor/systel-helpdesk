@@ -4,8 +4,8 @@ import { redirect } from 'next/navigation';
 import { GestionUsuariosClient } from './GestionUsuariosClient';
 
 export const metadata = {
-    title: 'Gestión de Usuarios — Systel Loop',
-    description: 'Administra el personal y sus roles en la plataforma Loop.',
+    title: 'Gestión de Usuarios — Systel',
+    description: 'Administra el personal y sus roles en Systel.',
 };
 
 export default async function UsuariosPage() {

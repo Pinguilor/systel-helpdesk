@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Caveat_Brush, Bricolage_Grotesque } from "next/font/google";
 import "./globals.css";
 import "./halloween.css";
@@ -35,6 +35,15 @@ export const metadata: Metadata = {
   icons: {
     icon: '/favicon.ico',
   },
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'default',
+    title: 'Systel App',
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: '#ffffff',
 };
 
 export default function RootLayout({

@@ -70,7 +70,7 @@ export default async function tecnicoDashboard() {
     return (
         <div className="max-w-7xl mx-auto py-4 md:py-8 px-0 sm:px-6 lg:px-8 space-y-4 md:space-y-8 min-h-screen">
             {/* Greeting */}
-            <div className="px-4 sm:px-0">
+            <div className="relative z-20 px-4 sm:px-0">
                 <p className="text-sm font-semibold text-slate-400 tracking-wide uppercase">Panel de Control</p>
                 <h1 className="text-3xl font-extrabold text-slate-950 tracking-tight">
                     Hola, {profile?.full_name?.split(' ')[0] ?? 'Técnico'} 👋
@@ -81,7 +81,9 @@ export default async function tecnicoDashboard() {
 
             {/* Assigned Projects */}
             {misProyectos.length > 0 && (
-                <ProyectosAsignados proyectos={misProyectos} />
+                <div className="relative z-20">
+                    <ProyectosAsignados proyectos={misProyectos} />
+                </div>
             )}
 
             <div className="w-full">

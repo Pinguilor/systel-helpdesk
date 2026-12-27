@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { LoopLoader } from '@/components/LoopLoader';
+import { SystelLoader } from '@/components/SystelLoader';
 import { LayoutGrid, FolderKanban } from 'lucide-react';
 import { PumpkinIcon } from '@/components/theme/HalloweenDecor';
 import { isHalloween, isChristmas } from '@/lib/theme';
@@ -29,7 +29,7 @@ export function TecnicoSegmentedNav() {
 
     return (
         <div className="w-full flex justify-center py-4 px-4 md:px-0">
-            {isTransitioning && <LoopLoader fullScreen={true} text="Systel × Loop" />}
+            {isTransitioning && <SystelLoader fullScreen={true} />}
 
             <div className="hw-nav inline-flex items-center w-full md:w-auto p-1 bg-white/70 backdrop-blur-md border border-slate-200/40 rounded-2xl gap-1 relative shadow-sm shadow-slate-200/50">
                 <button

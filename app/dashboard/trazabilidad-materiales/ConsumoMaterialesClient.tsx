@@ -251,7 +251,7 @@ export function ConsumoMaterialesClient({ rows, tecnicos, locales, esCliente = f
     async function generateExcel(dataRows: ConsumoRow[]) {
         const ExcelJS = (await import('exceljs')).default;
         const workbook = new ExcelJS.Workbook();
-        workbook.creator = 'Systel × Loop';
+        workbook.creator = 'Systel';
         workbook.created = new Date();
 
         const sheet = workbook.addWorksheet('Consumo Materiales', {
@@ -266,7 +266,7 @@ export function ConsumoMaterialesClient({ rows, tecnicos, locales, esCliente = f
         // ── Fila 1: título principal ──────────────────────────────────────────
         sheet.mergeCells(`A1:${lastColLetter}1`);
         const titleCell = sheet.getCell('A1');
-        titleCell.value     = 'Reporte de Consumo de Materiales — Systel × Loop';
+        titleCell.value     = 'Reporte de Consumo de Materiales — Systel';
         titleCell.font      = { name: 'Arial', size: 16, bold: true, color: { argb: 'FF1E3A8A' } };
         titleCell.alignment = { vertical: 'middle', horizontal: 'left' };
         titleCell.fill      = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF0F4FF' } };

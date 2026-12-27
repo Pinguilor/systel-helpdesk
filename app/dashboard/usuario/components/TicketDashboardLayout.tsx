@@ -12,7 +12,7 @@ export default function TicketDashboardLayout({ greeting, kpis, dataTable, chart
         <div className="max-w-7xl mx-auto py-8 sm:px-6 lg:px-8 space-y-8">
 
             {/* Greeting */}
-            {greeting && <div>{greeting}</div>}
+            {greeting && <div className="relative z-20">{greeting}</div>}
 
             {/* Row 1: KPI Cards (optional) */}
             {kpis && <div>{kpis}</div>}

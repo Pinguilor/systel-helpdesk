@@ -3,8 +3,8 @@ import { redirect } from 'next/navigation';
 import { GestionClientesClient } from './GestionClientesClient';
 
 export const metadata = {
-    title: 'Gestión de Clientes — Systel Loop',
-    description: 'Administra las empresas cliente de Systel en la plataforma Loop.',
+    title: 'Gestión de Clientes — Systel',
+    description: 'Administra las empresas cliente de Systel.',
 };
 
 export default async function ClientesPage() {

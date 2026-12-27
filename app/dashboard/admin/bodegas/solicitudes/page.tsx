@@ -9,8 +9,10 @@ import {
     getLotesPendientesLogisticaInversaAction,
 } from './actions';
 
+export const dynamic = 'force-dynamic';
+
 export const metadata = {
-    title: 'Gestión de Solicitudes y Devoluciones — Systel Loop',
+    title: 'Gestión de Solicitudes y Devoluciones — Systel',
     description: 'Bandeja unificada de entregas y reingresos de materiales.',
 };
 

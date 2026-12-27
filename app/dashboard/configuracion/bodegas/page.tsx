@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 import { GestionBodegasClient } from './GestionBodegasClient';
 
 export const metadata = {
-    title: 'Gestión de Bodegas — Systel Loop',
+    title: 'Gestión de Bodegas — Systel',
     description: 'Administra las bodegas y locaciones de almacenamiento del sistema.',
 };
 

@@ -9,7 +9,7 @@ import { GuiasClient }                              from './components/GuiasClie
 export const dynamic = 'force-dynamic';
 
 export const metadata = {
-    title: 'Guías de Ingreso — Systel Loop',
+    title: 'Guías de Ingreso — Systel',
 };
 
 export default async function GuiasIngresoPage() {
@@ -83,7 +83,7 @@ export default async function GuiasIngresoPage() {
                         <ClipboardList className="w-8 h-8 text-white" strokeWidth={1.5} />
                     </div>
                     <div>
-                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">ERP Loop × Systel</p>
+                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">ERP Systel</p>
                         <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight mt-0.5">
                             Guías de Ingreso
                         </h1>

@@ -6,8 +6,8 @@ import { StickyHeader } from './components/StickyHeader';
 import { agruparModulos, modulosPorRol, accesosRapidosPorRol } from './modulos';
 
 export const metadata = {
-    title: 'Panel de control — Systel Loop',
-    description: 'Panel de administración y configuración del sistema Loop.',
+    title: 'Panel de control — Systel',
+    description: 'Panel de administración y configuración de Systel.',
 };
 
 type Kpi = { label: string; value: number | null; hint: string; icon: LucideIcon; tone: string };

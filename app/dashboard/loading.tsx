@@ -1,7 +1,7 @@
-import { LoopLoader } from '@/components/LoopLoader';
+import { SystelLoader } from '@/components/SystelLoader';
 
 export default function DashboardLoading() {
   return (
-    <LoopLoader fullScreen={true} text="Systel X Loop" />
+    <SystelLoader fullScreen={true} />
   );
 }

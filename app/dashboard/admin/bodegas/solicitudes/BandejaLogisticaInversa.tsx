@@ -4,7 +4,7 @@ import { useState, useTransition } from 'react';
 import {
     ArrowLeftRight, User, Package, Warehouse, AlertTriangle,
     CheckCircle2, Loader2, X, ExternalLink, Clock, FolderKanban,
-    Layers, ChevronDown, ChevronUp, XCircle,
+    Layers, ChevronDown, ChevronUp, XCircle, Sparkles,
 } from 'lucide-react';
 import Link from 'next/link';
 import { CustomSelect } from '@/app/dashboard/components/CustomSelect';
@@ -20,6 +20,9 @@ interface Props {
     devoluciones: DevolucionLogistica[];
     lotes:        LoteDevolucion[];
     bodegas:      { id: string; nombre: string; tipo: string }[];
+    searchQuery?: string;
+    newArrivalIds?: Set<string>;
+    onDismissNew?: (id: string) => void;
     onRefresh: () => void;
 }
 
@@ -295,10 +298,14 @@ function ModalLote({
 
 function LoteCard({
     lote,
+    isNew = false,
+    onDismissNew,
     onRecibir,
     onRechazar,
 }: {
     lote:       LoteDevolucion;
+    isNew?:     boolean;
+    onDismissNew?: (id: string) => void;
     onRecibir:  () => void;
     onRechazar: () => void;
 }) {
@@ -306,7 +313,12 @@ function LoteCard({
     const totalSeriales = lote.lineas.reduce((a, l) => a + l.seriales.length, 0);
 
     return (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm hover:shadow-md transition-shadow overflow-hidden">
+        <div
+            onMouseEnter={() => { if (isNew && onDismissNew) onDismissNew(lote.loteId); }}
+            className={`bg-white rounded-2xl border shadow-sm hover:shadow-md transition-all overflow-hidden ${
+                isNew ? 'border-orange-400 ring-2 ring-orange-400/25' : 'border-slate-200'
+            }`}
+        >
             <div className="h-1 bg-gradient-to-r from-orange-400 to-amber-400" />
             <div className="p-5 space-y-3">
                 <div className="flex items-center gap-2.5 flex-wrap">
@@ -322,9 +334,16 @@ function LoteCard({
                             {totalSeriales > 0 && ` · ${totalSeriales} serial${totalSeriales !== 1 ? 'es' : ''}`}
                         </p>
                     </div>
-                    <span className="text-[10px] font-black px-2 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-700 shrink-0">
-                        Lote en Tránsito
-                    </span>
+                    {isNew ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full bg-orange-600 text-white uppercase tracking-wider shrink-0">
+                            <Sparkles className="w-2.5 h-2.5" />
+                            Nuevo
+                        </span>
+                    ) : (
+                        <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700 shrink-0">
+                            Lote en Tránsito
+                        </span>
+                    )}
                 </div>
 
                 <div className="grid grid-cols-2 gap-3 text-xs">
@@ -425,10 +444,40 @@ function LoteCard({
     );
 }
 
-export function BandejaLogisticaInversa({ devoluciones, lotes, bodegas, onRefresh }: Props) {
+export function BandejaLogisticaInversa({
+    devoluciones,
+    lotes,
+    bodegas,
+    searchQuery = '',
+    newArrivalIds,
+    onDismissNew,
+    onRefresh,
+}: Props) {
     const [modalDev, setModalDev] = useState<DevolucionLogistica | null>(null);
     const [modalLote, setModalLote] = useState<{ lote: LoteDevolucion; modo: 'recibir' | 'rechazar' } | null>(null);
     const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+    const q = searchQuery.trim().toLowerCase();
+    const lotesFiltrados = q
+        ? lotes.filter(l =>
+            l.proyectoNombre.toLowerCase().includes(q) ||
+            l.tecnicoNombre.toLowerCase().includes(q) ||
+            l.motivo.toLowerCase().includes(q) ||
+            l.lineas.some(li =>
+                li.modelo.toLowerCase().includes(q) ||
+                li.seriales.some(sn => sn.toLowerCase().includes(q))
+            )
+        )
+        : lotes;
+
+    const devolucionesFiltradas = q
+        ? devoluciones.filter(d =>
+            d.proyectoNombre.toLowerCase().includes(q) ||
+            d.tecnicoNombre.toLowerCase().includes(q) ||
+            d.modelo.toLowerCase().includes(q) ||
+            (d.motivoDevolucion ?? '').toLowerCase().includes(q)
+        )
+        : devoluciones;
 
     function handleSuccess(msg = 'Material recepcionado y reingresado al proyecto exitosamente.') {
         setModalDev(null);
@@ -447,39 +496,51 @@ export function BandejaLogisticaInversa({ devoluciones, lotes, bodegas, onRefres
                 </div>
             )}
 
-            {lotes.length > 0 && (
+            {lotesFiltrados.length > 0 && (
                 <div className="space-y-3">
-                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
-                        Paquetes masivos ({lotes.length})
+                    <p className="text-[11px] font-black text-slate-400 uppercase tracking-widest">
+                        Paquetes masivos ({lotesFiltrados.length})
                     </p>
-                    {lotes.map(l => (
-                        <LoteCard
-                            key={l.loteId}
-                            lote={l}
-                            onRecibir={() => setModalLote({ lote: l, modo: 'recibir' })}
-                            onRechazar={() => setModalLote({ lote: l, modo: 'rechazar' })}
-                        />
-                    ))}
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                        {lotesFiltrados.map(l => (
+                            <LoteCard
+                                key={l.loteId}
+                                lote={l}
+                                isNew={newArrivalIds?.has(l.loteId) ?? false}
+                                onDismissNew={onDismissNew}
+                                onRecibir={() => setModalLote({ lote: l, modo: 'recibir' })}
+                                onRechazar={() => setModalLote({ lote: l, modo: 'rechazar' })}
+                            />
+                        ))}
+                    </div>
                 </div>
             )}
 
-            {devoluciones.length === 0 && lotes.length > 0 ? null : devoluciones.length === 0 ? (
-                <div className="bg-white rounded-2xl border border-slate-200 p-16 text-center shadow-sm">
-                    <div className="w-16 h-16 rounded-full bg-orange-50 flex items-center justify-center mx-auto mb-4">
-                        <ArrowLeftRight className="w-8 h-8 text-orange-300" />
+            {devolucionesFiltradas.length === 0 && lotesFiltrados.length > 0 ? null : devolucionesFiltradas.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-slate-200 p-14 text-center shadow-xs">
+                    <div className="w-14 h-14 rounded-2xl bg-orange-50 flex items-center justify-center mx-auto mb-3">
+                        <ArrowLeftRight className="w-7 h-7 text-orange-400" />
                     </div>
-                    <h3 className="text-lg font-black text-slate-700 mb-1">
-                        No hay devoluciones pendientes
+                    <h3 className="text-base font-black text-slate-800 mb-1">
+                        {q ? 'Sin coincidencias en reingresos' : 'No hay devoluciones de proyectos pendientes'}
                     </h3>
                     <p className="text-sm font-medium text-slate-400">
-                        Cuando un técnico reporte material en tránsito desde un proyecto, aparecerá aquí.
+                        {q
+                            ? `No se encontraron resultados para "${searchQuery}".`
+                            : 'Cuando un técnico reporte material en tránsito desde un proyecto, aparecerá aquí.'}
                     </p>
                 </div>
             ) : (
-                <div className="space-y-3">
-                    {devoluciones.map(dev => (
-                        <div key={dev.custodiaId}
-                            className="bg-white rounded-2xl border border-slate-200 shadow-sm hover:shadow-md transition-shadow overflow-hidden"
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    {devolucionesFiltradas.map(dev => {
+                        const isNew = newArrivalIds?.has(dev.custodiaId) ?? false;
+                        return (
+                        <div
+                            key={dev.custodiaId}
+                            onMouseEnter={() => { if (isNew && onDismissNew) onDismissNew(dev.custodiaId); }}
+                            className={`bg-white rounded-2xl border shadow-sm hover:shadow-md transition-all overflow-hidden ${
+                                isNew ? 'border-orange-400 ring-2 ring-orange-400/25' : 'border-slate-200'
+                            }`}
                         >
                             {/* Top stripe */}
                             <div className="h-1 bg-gradient-to-r from-orange-400 to-amber-400" />
@@ -494,14 +555,21 @@ export function BandejaLogisticaInversa({ devoluciones, lotes, bodegas, onRefres
                                         <p className="text-sm font-black text-slate-900 leading-tight truncate">
                                             {dev.modelo}
                                         </p>
-                                        <p className="text-[11px] text-slate-400 font-medium">
+                                        <p className="text-xs text-slate-400 font-medium">
                                             {dev.cantidad} unidad{dev.cantidad !== 1 ? 'es' : ''} ·{' '}
                                             {dev.esSerializado ? 'Serializado' : 'Genérico'}
                                         </p>
                                     </div>
-                                    <span className="text-[10px] font-black px-2 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-700 shrink-0">
-                                        En Tránsito
-                                    </span>
+                                    {isNew ? (
+                                        <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full bg-orange-600 text-white uppercase tracking-wider shrink-0">
+                                            <Sparkles className="w-2.5 h-2.5" />
+                                            Nuevo
+                                        </span>
+                                    ) : (
+                                        <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700 shrink-0">
+                                            En Tránsito
+                                        </span>
+                                    )}
                                 </div>
 
                                 {/* Técnico + Proyecto */}
@@ -555,7 +623,7 @@ export function BandejaLogisticaInversa({ devoluciones, lotes, bodegas, onRefres
                                 <div className="pt-1 border-t border-slate-100">
                                     <button
                                         onClick={() => setModalDev(dev)}
-                                        className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-orange-600 text-white text-sm font-black rounded-xl hover:bg-orange-700 transition-all shadow-md active:scale-[0.98]"
+                                        className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-orange-600 text-white text-sm font-black rounded-xl hover:bg-orange-700 transition-all shadow-sm active:scale-[0.98] cursor-pointer"
                                     >
                                         <ArrowLeftRight className="w-4 h-4" />
                                         Recepcionar y Reingresar al Proyecto
@@ -563,7 +631,8 @@ export function BandejaLogisticaInversa({ devoluciones, lotes, bodegas, onRefres
                                 </div>
                             </div>
                         </div>
-                    ))}
+                        );
+                    })}
                 </div>
             )}
 

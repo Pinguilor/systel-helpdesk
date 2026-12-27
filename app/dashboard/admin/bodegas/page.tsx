@@ -171,7 +171,7 @@ export default async function BodegasPage() {
                         <Box className="w-8 h-8 text-white" strokeWidth={1.5} />
                     </div>
                     <div>
-                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">ERP Loop × Systel</p>
+                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">ERP Systel</p>
                         <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight mt-0.5">
                             Inventario Global
                         </h1>

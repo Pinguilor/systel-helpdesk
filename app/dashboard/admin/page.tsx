@@ -59,7 +59,7 @@ export default async function AdminDashboard() {
             <div className="relative z-[1] max-w-7xl mx-auto py-8 px-4 sm:px-6 lg:px-8 space-y-6">
 
                 {/* Breadcrumb */}
-                <nav className="flex items-center gap-2 text-sm">
+                <nav className="relative z-20 flex items-center gap-2 text-sm">
                     <Link href="/dashboard/admin" className="inline-flex items-center gap-1 text-slate-400 hover:text-slate-600 transition-colors font-medium">
                         <ChevronLeft className="w-3.5 h-3.5" />
                         Inicio
@@ -69,7 +69,7 @@ export default async function AdminDashboard() {
                 </nav>
 
                 {/* Header */}
-                <div className="flex items-center gap-3">
+                <div className="relative z-20 flex items-center gap-3">
                     <div className="hw-title-icon p-3 bg-indigo-100 rounded-2xl">
                         <LayoutGrid className="w-7 h-7 text-indigo-600" />
                     </div>

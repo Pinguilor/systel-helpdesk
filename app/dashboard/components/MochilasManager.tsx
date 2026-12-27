@@ -5,7 +5,7 @@ import { createClient } from '@/lib/supabase/client';
 import { Package, User, ChevronRight, Plus, ArrowLeftRight, Loader2, PackagePlus, History, Clock, X } from 'lucide-react';
 import { assignToMochilaAction, returnFromMochilaAction, createMochilaAction } from './mochilasActions';
 import { CustomSelect } from './CustomSelect';
-import { LoopLoader } from '@/components/LoopLoader';
+import { SystelLoader } from '@/components/SystelLoader';
 
 interface Bodega {
     id: string;
@@ -222,7 +222,7 @@ export function MochilasManager() {
         }
     };
 
-    if (loading) return <LoopLoader text="Cargando Mochilas..." />;
+    if (loading) return <SystelLoader text="Cargando Mochilas..." />;
 
     if (!selectedBodega) {
         return (

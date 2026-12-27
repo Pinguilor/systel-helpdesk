@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 import { CatalogoServiciosClient } from './CatalogoServiciosClient';
 
 export const metadata = {
-    title: 'Catálogo de Servicios — Systel Loop',
+    title: 'Catálogo de Servicios — Systel',
     description: 'Gestiona la clasificación jerárquica de tickets: Tipos, Categorías, Subcategorías y Acciones.',
 };
 

@@ -8,7 +8,7 @@ import { ProveedoresClient }         from './components/ProveedoresClient';
 export const dynamic = 'force-dynamic';
 
 export const metadata = {
-    title: 'Proveedores — Systel Loop',
+    title: 'Proveedores — Systel',
 };
 
 export default async function ProveedoresPage() {
@@ -48,7 +48,7 @@ export default async function ProveedoresPage() {
                 </div>
                 <div>
                     <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
-                        ERP Loop × Systel
+                        ERP Systel
                     </p>
                     <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight mt-0.5">
                         Gestión de Proveedores

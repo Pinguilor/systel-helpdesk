@@ -10,7 +10,7 @@ import Link from 'next/link';
 import { SearchInputSpinner, TicketListEmptyState } from '@/components/tickets/TicketSearchStates';
 import { Search, ChevronLeft, ChevronRight, CornerDownRight, Users, User } from 'lucide-react';
 import { getStatusBadge } from '@/app/dashboard/components/StatusBadge';
-import { LoopLoader } from '@/components/LoopLoader';
+import { SystelLoader } from '@/components/SystelLoader';
 import { motion, AnimatePresence } from 'framer-motion';
 import { GlobeInteractive } from '@/components/ui/cobe-globe-interactive';
 import { PumpkinPatch } from '@/components/theme/HalloweenDecor';
@@ -318,14 +318,14 @@ export default function TicketList() {
     if (!isMounted) return null;
 
     if (loading) {
-        return <LoopLoader text="Cargando Tickets..." />;
+        return <SystelLoader text="Cargando Tickets..." />;
     }
 
     return (
         <div className="relative w-full mt-4">
-            {/* Background 3D Globe - non-interactive watermark */}
+            {/* Background 3D Globe - non-interactive watermark (siempre detrás de headers z-20 y tarjeta z-10) */}
             {globeMarkers.length > 0 && (
-                <div className="absolute right-[-180px] top-[-260px] w-[500px] h-[500px] sm:w-[650px] sm:h-[650px] md:w-[750px] md:h-[750px] pointer-events-none z-0 select-none">
+                <div className="absolute right-[-175px] top-[-225px] w-[420px] h-[420px] sm:right-[-180px] sm:top-[-250px] sm:w-[620px] sm:h-[620px] md:top-[-260px] md:w-[750px] md:h-[750px] opacity-65 md:opacity-100 pointer-events-none z-0 select-none">
                     <GlobeInteractive markers={globeMarkers} className="w-full h-full" speed={0.0015} backgroundMode={true} />
                 </div>
             )}

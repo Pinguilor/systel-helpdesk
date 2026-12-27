@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { Plus, Edit2, Save, X, ToggleLeft, ToggleRight, Loader2, RefreshCw, ListTree, Trash2 } from 'lucide-react';
-import { LoopLoader } from '@/components/LoopLoader';
+import { SystelLoader } from '@/components/SystelLoader';
 
 interface RowData {
     id: string;
@@ -191,7 +191,7 @@ export function CatalogCrudTable({ tableName, labelName, baseFilter, onDrillDown
                             {loading ? (
                                 <tr>
                                     <td colSpan={3} className="px-6 py-12">
-                                        <LoopLoader text="Cargando catálogo..." />
+                                        <SystelLoader text="Cargando catálogo..." />
                                     </td>
                                 </tr>
                             ) : data.length === 0 ? (

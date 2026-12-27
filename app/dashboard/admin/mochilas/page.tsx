@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 import { AuditoriaMochilasClient } from './AuditoriaMochilasClient';
 
 export const metadata = {
-    title: 'Auditoría de Mochilas — Systel Loop',
+    title: 'Auditoría de Mochilas — Systel',
     description: 'Supervisa el inventario en campo asignado a cada técnico.',
 };
 

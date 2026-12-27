@@ -166,7 +166,7 @@ export function BodegasTable({ inventario, bodegasDisponibles, catalogo, countCr
             // 1. Document Header (Rows 1-2)
             sheet.mergeCells('A1:E1');
             const titleCell = sheet.getCell('A1');
-            titleCell.value = 'Reporte de Inventario Global - Systel × Loop';
+            titleCell.value = 'Reporte de Inventario Global - Systel';
             titleCell.font = { name: 'Arial', size: 16, bold: true, color: { argb: 'FF1E3A8A' } };
             titleCell.alignment = { vertical: 'middle', horizontal: 'left' };
             sheet.getRow(1).height = 30;
